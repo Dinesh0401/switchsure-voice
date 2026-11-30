@@ -93,3 +93,7 @@ escalate either route to deferral.
 Before any Phase-3 gain is claimed, the run must pin dataset/split/normalization,
 model, code, and environment revisions; fit calibration only on the calibration
 split; run the declared ablations; and pass the evaluation contract.
+
+The product-facing confirmation hypothesis has a separate fail-closed
+[user-study protocol](phase3-user-study-protocol.md). Engineering and model evaluation do not
+substitute for ethics review, participant consent, recruitment, or human accessibility evidence.

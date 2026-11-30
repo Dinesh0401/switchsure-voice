@@ -1,0 +1,38 @@
+schema_version = "1.0"
+study_id = "phase3-focused-critical-entity-confirmation"
+status = "blocked_pending_ethics_data_and_recruitment"
+design = "counterbalanced_within_participant_crossover"
+primary_outcome = "critical_entity_correction_accuracy"
+analysis_unit = "participant"
+randomization_seed = 20261130
+
+[population]
+target = "adult Tamil-English bilingual voice-technology users"
+minimum_age = 18
+accessibility_strata = ["screen_reader", "low_vision_zoom", "motor_low_precision", "none_declared"]
+sample_size = "TO_BE_LOCKED_BY_POWER_ANALYSIS_AFTER_NON_EFFICACY_PILOT"
+
+[conditions]
+control = "plain_top1_transcript_review"
+intervention = "focused_candidate_preserving_confirmation"
+order = "balanced_latin_square"
+
+[outcomes]
+primary = ["entity_exact_correction_rate"]
+secondary = ["task_completion_rate", "review_time_ms", "review_actions", "undo_rate", "unresolved_entity_rate", "self_reported_effort"]
+safety = ["high_severity_incorrect_acceptance_rate"]
+
+[evidence_gates]
+ethics_or_irb_determination = false
+approved_consent_form = false
+approved_privacy_notice = false
+approved_stimulus_license = false
+wcag_manual_baseline_complete = false
+recruitment_complete = false
+analysis_plan_locked = false
+
+[privacy]
+collect_raw_voice = false
+collect_direct_identifiers_in_research_artifact = false
+retain_interaction_events = "content_free_only"
+allow_production_decisions = false
