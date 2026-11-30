@@ -141,7 +141,7 @@ def test_job_service_records_only_bounded_content_free_aggregates(tmp_path: Path
     )
     try:
         service.submit(
-            capability="capability-000000000000000000000000",
+            owner_id="principal-000000000000000000000000",
             payload=payload,
             idempotency_key=None,
         )

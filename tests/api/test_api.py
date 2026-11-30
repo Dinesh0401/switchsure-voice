@@ -10,10 +10,12 @@ from fastapi.testclient import TestClient
 from switchsure_api import create_app
 from switchsure_api.job_service import EvidenceJobService, analyze_evidence_request
 from switchsure_api.schemas import AnalyzeEvidenceRequest, TranscriptAssessmentOut
+from switchsure_api.security import AuthMode, SecuritySettings
 from switchsure_core import PilotJobQueue
 
 CAPABILITY_A = "owner-a-capability-token-000000000000"
 CAPABILITY_B = "owner-b-capability-token-000000000000"
+PILOT_SECURITY = SecuritySettings(auth_mode=AuthMode.ANONYMOUS_PILOT)
 
 
 def evidence_payload() -> dict[str, Any]:
@@ -52,7 +54,7 @@ def make_job_service(
 
 
 def client() -> TestClient:
-    return TestClient(create_app())
+    return TestClient(create_app(security_settings=PILOT_SECURITY))
 
 
 def test_health_has_request_id() -> None:
@@ -66,6 +68,7 @@ def test_health_has_request_id() -> None:
 def test_demo_analyzes_uncertain_code_switched_dosage() -> None:
     response = client().post(
         "/v1/demo/analyze-evidence",
+        headers={"X-Job-Capability": CAPABILITY_A},
         json={
             "model_version": "fixture-v1",
             "words": [
@@ -119,6 +122,7 @@ def test_demo_analyzes_uncertain_code_switched_dosage() -> None:
 def test_demo_rejects_non_normalized_language_probabilities() -> None:
     response = client().post(
         "/v1/demo/analyze-evidence",
+        headers={"X-Job-Capability": CAPABILITY_A},
         json={
             "words": [
                 {
@@ -138,7 +142,7 @@ def test_demo_rejects_non_normalized_language_probabilities() -> None:
 def test_job_submit_and_poll_returns_ephemeral_result(tmp_path: Path) -> None:
     service = make_job_service(tmp_path)
     try:
-        with TestClient(create_app(job_service=service)) as api:
+        with TestClient(create_app(job_service=service, security_settings=PILOT_SECURITY)) as api:
             submitted = api.post(
                 "/v1/jobs/analyze-evidence",
                 headers={"X-Job-Capability": CAPABILITY_A},
@@ -169,7 +173,13 @@ def test_job_submit_and_poll_returns_ephemeral_result(tmp_path: Path) -> None:
 def test_job_ownership_mismatch_is_indistinguishable_from_missing(tmp_path: Path) -> None:
     service = make_job_service(tmp_path)
     try:
-        with TestClient(create_app(job_service=service, auto_process_jobs=False)) as api:
+        with TestClient(
+            create_app(
+                job_service=service,
+                auto_process_jobs=False,
+                security_settings=PILOT_SECURITY,
+            )
+        ) as api:
             submitted = api.post(
                 "/v1/jobs/analyze-evidence",
                 headers={"X-Job-Capability": CAPABILITY_A},
@@ -200,7 +210,13 @@ def test_job_ownership_mismatch_is_indistinguishable_from_missing(tmp_path: Path
 def test_queue_full_returns_typed_retryable_503(tmp_path: Path) -> None:
     service = make_job_service(tmp_path, capacity=1)
     try:
-        with TestClient(create_app(job_service=service, auto_process_jobs=False)) as api:
+        with TestClient(
+            create_app(
+                job_service=service,
+                auto_process_jobs=False,
+                security_settings=PILOT_SECURITY,
+            )
+        ) as api:
             first = api.post(
                 "/v1/jobs/analyze-evidence",
                 headers={"X-Job-Capability": CAPABILITY_A},
@@ -228,7 +244,13 @@ def test_queue_full_returns_typed_retryable_503(tmp_path: Path) -> None:
 def test_queued_job_can_be_cancelled_but_not_retried(tmp_path: Path) -> None:
     service = make_job_service(tmp_path)
     try:
-        with TestClient(create_app(job_service=service, auto_process_jobs=False)) as api:
+        with TestClient(
+            create_app(
+                job_service=service,
+                auto_process_jobs=False,
+                security_settings=PILOT_SECURITY,
+            )
+        ) as api:
             submitted = api.post(
                 "/v1/jobs/analyze-evidence",
                 headers={"X-Job-Capability": CAPABILITY_A},
@@ -267,7 +289,7 @@ def test_failed_job_accepts_one_fresh_payload_retry(tmp_path: Path) -> None:
 
     service = make_job_service(tmp_path, processor=fail_once)
     try:
-        with TestClient(create_app(job_service=service)) as api:
+        with TestClient(create_app(job_service=service, security_settings=PILOT_SECURITY)) as api:
             submitted = api.post(
                 "/v1/jobs/analyze-evidence",
                 headers={"X-Job-Capability": CAPABILITY_A},
@@ -312,7 +334,7 @@ def test_processing_timeout_fails_closed_with_safe_code(tmp_path: Path) -> None:
         processing_timeout=timedelta(milliseconds=1),
     )
     try:
-        with TestClient(create_app(job_service=service)) as api:
+        with TestClient(create_app(job_service=service, security_settings=PILOT_SECURITY)) as api:
             submitted = api.post(
                 "/v1/jobs/analyze-evidence",
                 headers={"X-Job-Capability": CAPABILITY_A},

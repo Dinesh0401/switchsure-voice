@@ -78,34 +78,34 @@ class EvidenceJobService:
     def submit(
         self,
         *,
-        capability: str,
+        owner_id: str,
         payload: AnalyzeEvidenceRequest,
         idempotency_key: str | None,
     ) -> JobSnapshot:
         snapshot = self._queue.submit(
-            owner_id=capability,
+            owner_id=owner_id,
             payload=payload,
             idempotency_key=idempotency_key,
         )
         self._record_queue_load()
         return snapshot
 
-    def snapshot(self, *, capability: str, job_id: str) -> JobSnapshot:
-        return self._queue.snapshot(owner_id=capability, job_id=job_id)
+    def snapshot(self, *, owner_id: str, job_id: str) -> JobSnapshot:
+        return self._queue.snapshot(owner_id=owner_id, job_id=job_id)
 
     def result(
         self,
         *,
-        capability: str,
+        owner_id: str,
         job_id: str,
     ) -> TranscriptAssessmentOut | None:
-        snapshot = self.snapshot(capability=capability, job_id=job_id)
+        snapshot = self.snapshot(owner_id=owner_id, job_id=job_id)
         if snapshot.state.value != "succeeded":
             return None
-        return self._queue.result(owner_id=capability, job_id=job_id)
+        return self._queue.result(owner_id=owner_id, job_id=job_id)
 
-    def cancel(self, *, capability: str, job_id: str) -> JobSnapshot:
-        snapshot = self._queue.cancel(owner_id=capability, job_id=job_id)
+    def cancel(self, *, owner_id: str, job_id: str) -> JobSnapshot:
+        snapshot = self._queue.cancel(owner_id=owner_id, job_id=job_id)
         self._telemetry.record(
             ContentFreeEvent(
                 kind=TelemetryEventKind.ERROR,
@@ -119,11 +119,11 @@ class EvidenceJobService:
     def retry(
         self,
         *,
-        capability: str,
+        owner_id: str,
         job_id: str,
         payload: AnalyzeEvidenceRequest,
     ) -> JobSnapshot:
-        snapshot = self._queue.retry(owner_id=capability, job_id=job_id, payload=payload)
+        snapshot = self._queue.retry(owner_id=owner_id, job_id=job_id, payload=payload)
         self._record_queue_load()
         return snapshot
 

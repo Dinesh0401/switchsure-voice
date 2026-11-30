@@ -8,16 +8,32 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from switchsure_core import (
+    AuthenticationError,
+    AuthenticationUnavailableError,
+    AuthorizationDeniedError,
+    AuthorizationPolicy,
     InvalidJobTransitionError,
     JobNotFoundError,
     JobResultUnavailableError,
     JobSnapshot,
+    Permission,
     PilotJobQueue,
+    Principal,
     QueueFullError,
+    ScopeAuthorizationPolicy,
     analyze_transcript,
 )
 
@@ -29,6 +45,7 @@ from .schemas import (
     JobStatusOut,
     TranscriptAssessmentOut,
 )
+from .security import AuthMode, SecurityContext, SecuritySettings, credential_for_headers
 
 LOGGER = logging.getLogger("switchsure.api")
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -36,6 +53,10 @@ CAPABILITY_HEADER = "X-Job-Capability"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 SAFE_MESSAGES = {
     "invalid_request": "Please check the submitted fields and try again.",
+    "authentication_required": "Valid authentication is required.",
+    "authentication_unavailable": "Authentication is not configured for this deployment.",
+    "permission_denied": "This identity is not permitted to perform that action.",
+    "rate_limited": "Too many requests. Please retry shortly.",
     "invalid_evidence": "The supplied evidence could not be analyzed.",
     "job_not_found": "The job was not found.",
     "invalid_job_state": "The job cannot perform that action in its current state.",
@@ -97,8 +118,17 @@ def create_app(
     *,
     job_service: EvidenceJobService | None = None,
     auto_process_jobs: bool = True,
+    security_settings: SecuritySettings | None = None,
+    security_context: SecurityContext | None = None,
+    authorization_policy: AuthorizationPolicy | None = None,
 ) -> FastAPI:
+    if security_settings is not None and security_context is not None:
+        raise ValueError("provide security_settings or security_context, not both")
     service = job_service or _default_job_service()
+    context = security_context or SecurityContext.build(
+        security_settings or SecuritySettings.from_env()
+    )
+    policy = authorization_policy or ScopeAuthorizationPolicy()
     app = FastAPI(
         title="SwitchSure Voice API",
         summary="Risk-aware multilingual transcript evidence API",
@@ -107,6 +137,50 @@ def create_app(
         redoc_url=None,
     )
     app.state.job_service = service
+    app.state.security_context = context
+
+    async def authenticated_principal(request: Request) -> Principal:
+        authorization = request.headers.get("Authorization")
+        capability = request.headers.get(CAPABILITY_HEADER)
+        try:
+            credential = credential_for_headers(
+                context.settings,
+                authorization=authorization,
+                capability=capability,
+            )
+            principal = context.authenticator.authenticate(credential)
+        except AuthenticationUnavailableError as error:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "authentication_unavailable"},
+            ) from error
+        except (AuthenticationError, ValueError) as error:
+            headers = None
+            if context.settings.auth_mode is AuthMode.AUTHENTICATED:
+                headers = {"WWW-Authenticate": "Bearer"}
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "authentication_required"},
+                headers=headers,
+            ) from error
+        decision = context.rate_limiter.consume(principal)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"code": "rate_limited"},
+                headers={"Retry-After": str(decision.retry_after_seconds)},
+            )
+        request.state.principal = principal
+        return principal
+
+    def authorize(principal: Principal, permission: Permission) -> None:
+        try:
+            policy.authorize(principal, permission)
+        except AuthorizationDeniedError as error:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "permission_denied"},
+            ) from error
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, _error: RequestValidationError) -> JSONResponse:
@@ -171,7 +245,11 @@ def create_app(
         tags=["demo"],
         summary="Analyze model-neutral word evidence without running an ASR model",
     )
-    async def analyze_evidence(payload: AnalyzeEvidenceRequest) -> TranscriptAssessmentOut:
+    async def analyze_evidence(
+        payload: AnalyzeEvidenceRequest,
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+    ) -> TranscriptAssessmentOut:
+        authorize(principal, Permission.ANALYZE_EVIDENCE)
         transcript_id = payload.transcript_id or str(uuid4())
         try:
             evidence, supplied_entities = payload.to_domain(transcript_id)
@@ -193,7 +271,7 @@ def create_app(
         request: Request,
         payload: AnalyzeEvidenceRequest,
         background_tasks: BackgroundTasks,
-        capability: str = Header(min_length=32, max_length=128, alias=CAPABILITY_HEADER),
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
         idempotency_key: str | None = Header(
             default=None,
             min_length=8,
@@ -201,9 +279,10 @@ def create_app(
             alias=IDEMPOTENCY_HEADER,
         ),
     ) -> JobStatusOut | JSONResponse:
+        authorize(principal, Permission.SUBMIT_JOB)
         try:
             snapshot = service.submit(
-                capability=capability,
+                owner_id=principal.subject_id,
                 payload=payload,
                 idempotency_key=idempotency_key,
             )
@@ -226,11 +305,12 @@ def create_app(
     async def get_job(
         request: Request,
         job_id: str,
-        capability: str = Header(min_length=32, max_length=128, alias=CAPABILITY_HEADER),
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
     ) -> JobStatusOut | JSONResponse:
+        authorize(principal, Permission.READ_JOB)
         try:
-            snapshot = service.snapshot(capability=capability, job_id=job_id)
-            result = service.result(capability=capability, job_id=job_id)
+            snapshot = service.snapshot(owner_id=principal.subject_id, job_id=job_id)
+            result = service.result(owner_id=principal.subject_id, job_id=job_id)
         except JobNotFoundError:
             return _error_response(
                 request,
@@ -253,10 +333,11 @@ def create_app(
     async def cancel_job(
         request: Request,
         job_id: str,
-        capability: str = Header(min_length=32, max_length=128, alias=CAPABILITY_HEADER),
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
     ) -> JobStatusOut | JSONResponse:
+        authorize(principal, Permission.CANCEL_JOB)
         try:
-            return _job_status(service.cancel(capability=capability, job_id=job_id))
+            return _job_status(service.cancel(owner_id=principal.subject_id, job_id=job_id))
         except JobNotFoundError:
             return _error_response(
                 request,
@@ -281,11 +362,12 @@ def create_app(
         job_id: str,
         payload: AnalyzeEvidenceRequest,
         background_tasks: BackgroundTasks,
-        capability: str = Header(min_length=32, max_length=128, alias=CAPABILITY_HEADER),
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
     ) -> JobStatusOut | JSONResponse:
+        authorize(principal, Permission.RETRY_JOB)
         try:
             snapshot = service.retry(
-                capability=capability,
+                owner_id=principal.subject_id,
                 job_id=job_id,
                 payload=payload,
             )
