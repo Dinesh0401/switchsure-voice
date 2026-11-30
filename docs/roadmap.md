@@ -47,10 +47,13 @@ remain pending approved data.
 
 Engineering status: the modular-monolith pilot now has a bounded asynchronous queue, durable
 content-free SQLite lifecycle metadata, ephemeral payload/result retention, TTL deletion, worker
-leases, cancellation, retry with fresh payload, typed errors, capability-scoped anonymous access,
-fixed-cardinality content-free telemetry, and accessible queued/running/error/retry/cancel/typed
-fallback states. Pilot status: not deployable yet; a real GPU worker, authenticated authorization,
-encrypted cross-process payload transport, OpenTelemetry export, full-service load/security tests,
+leases and renewal, cancellation, retry with fresh payload, typed errors, fail-closed authenticated
+principals and exact scopes, explicit anonymous-pilot mode, bounded per-principal rate limits,
+fixed-cardinality content-free telemetry, a bounded model-neutral worker runtime, a pinned-local
+optional faster-whisper worker adapter, a synthetic content-free load probe, and accessible
+queued/running/error/retry/cancel/typed-fallback states. Pilot status: not deployable yet; an actual
+approved model snapshot on declared GPU hardware, encrypted cross-process payload transport,
+shared multi-replica rate limiting, external OpenTelemetry export, full-service load/security tests,
 and manual WCAG/assistive-technology verification remain pending.
 
 - GPU worker and bounded queue, durable metadata, explicit retention.
@@ -59,6 +62,12 @@ and manual WCAG/assistive-technology verification remain pending.
 - Add language pairs only after dataset and release gates are satisfied.
 
 ## Phase 5 — Research publication artifact
+
+Engineering status: a fail-closed publication bundle generator now emits authoritative JSON,
+human report, model card, data card, and SHA-256 manifest. It mechanically checks reproducibility
+metadata and release gates, rejects content-bearing configuration, and keeps unrun or blocked claims
+non-releasable. Scientific status: the current bundle is intentionally blocked because the real-data
+Whisper, boundary-aware, and critical-entity studies have not run.
 
 - Pre-register primary hypotheses and locked-test protocol.
 - Release permitted code, manifests, model cards, and evaluation outputs.

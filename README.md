@@ -74,14 +74,24 @@ real-speech study before any performance claim. See the
 [roadmap](docs/roadmap.md).
 
 Phase 4 engineering now has a bounded asynchronous job lifecycle, content-free durable SQLite
-metadata, ephemeral payload/result retention, capability-scoped anonymous pilot access, worker
-leases and timeouts, privacy-safe fixed-cardinality telemetry, and an accessible browser flow for
+metadata, ephemeral payload/result retention, fail-closed bearer authentication and exact scopes,
+explicit capability-scoped anonymous pilot mode, per-principal rate limiting, worker lease renewal,
+a bounded model-neutral runtime, pinned-local optional faster-whisper worker wiring, privacy-safe
+fixed-cardinality telemetry, a synthetic load/privacy probe, and an accessible browser flow for
 queueing, polling, cancellation, retry, and typed fallback. This is a pilot foundation, not a
-production deployment: the real GPU worker, authenticated accounts, external telemetry export,
-full-service load/security testing, and manual WCAG/assistive-technology review remain gated. See
+production deployment: a real approved model snapshot running on declared GPU hardware, encrypted
+cross-process transport, shared multi-replica controls, external telemetry export, full-service
+load/security testing, and manual WCAG/assistive-technology review remain gated. See
 the [pilot API contract](docs/api/pilot-jobs.md),
 [observability contract](docs/operations/pilot-observability.md), and
 [accessibility status](docs/product/accessibility-status.md).
+
+Phase 5 engineering now includes a fail-closed publication bundle generator that produces
+machine-readable evidence, a research report, model card, data card, and checksums while keeping
+missing scientific evidence blocked. The current truthful artifact is not publication-ready because
+the approved natural Tamil-English corpus, actual Whisper run, three-seed boundary study, and real
+critical-entity evaluation are still absent. See the
+[publication artifact contract](docs/research/phase5-publication-artifact.md).
 
 The current scorer is an intentionally transparent, uncalibrated baseline. It is suitable for architecture and interaction testing, not for medical, financial, or other consequential decisions. Promotion to a real-world pilot is gated by the speaker-disjoint evaluation contract.
 
