@@ -66,3 +66,9 @@ encrypted and bounded payload transport, per-job authorization, process-level ha
 GPU memory admission control, deletion verification, supply-chain attestation, external telemetry,
 load/soak tests, and incident runbooks. ADR-0004 remains authoritative: the current SQLite queue is
 not a cross-process content transport.
+
+The framework-neutral encrypted envelope and single-host SQLite adapter are specified in
+[ADR-0007](../adr/0007-authenticated-encrypted-worker-payloads.md) and the
+[encrypted transport runbook](encrypted-worker-transport.md). They provide the application-layer
+envelope primitive only; workload identity, TLS, KMS delivery, distributed replay state, and
+infrastructure deletion remain deployment gates.

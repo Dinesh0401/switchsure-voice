@@ -5,6 +5,9 @@ description = "Framework-independent SwitchSure domain and decision policies"
 requires-python = ">=3.12,<3.15"
 dependencies = []
 
+[project.optional-dependencies]
+crypto = ["cryptography>=44,<48"]
+
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
