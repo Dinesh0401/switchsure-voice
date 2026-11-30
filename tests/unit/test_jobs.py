@@ -160,3 +160,20 @@ def test_completed_result_is_not_falsely_recovered_after_restart(tmp_path: Path)
     assert recovered.error_code == "process_restart_ephemeral_data_unavailable"
     with pytest.raises((InvalidJobTransitionError, JobResultUnavailableError)):
         second.result(owner_id="owner", job_id=JOB_1)
+
+
+def test_worker_can_renew_only_its_active_lease(tmp_path: Path) -> None:
+    queue: PilotJobQueue[str, str] = PilotJobQueue(
+        tmp_path / "lease.sqlite3",
+        lease_timeout=timedelta(seconds=10),
+    )
+    submitted = queue.submit(owner_id="owner", payload="private")
+    lease = queue.lease_next(worker_id="worker-a")
+    assert lease is not None
+
+    renewed = queue.renew_lease(job_id=submitted.job_id, worker_id="worker-a")
+
+    assert renewed >= lease.lease_expires_at
+    with pytest.raises(InvalidJobTransitionError):
+        queue.renew_lease(job_id=submitted.job_id, worker_id="worker-b")
+    queue.close()

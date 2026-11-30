@@ -409,6 +409,25 @@ class PilotJobQueue[PayloadT, ResultT]:
         with self._lock:
             return self._reap_stalled_locked(self._now())
 
+    def renew_lease(self, *, job_id: str, worker_id: str) -> datetime:
+        """Extend an active worker lease without exposing payload content."""
+
+        worker_digest = _digest(_validated_identity("worker_id", worker_id))
+        with self._lock:
+            self._require_worker_lease(job_id, worker_digest)
+            now = self._now()
+            lease_expires_at = now + self._lease_timeout
+            with self._connection:
+                self._connection.execute(
+                    """
+                    UPDATE pilot_jobs
+                    SET updated_at = ?, lease_expires_at = ?
+                    WHERE job_id = ?
+                    """,
+                    (now.isoformat(), lease_expires_at.isoformat(), job_id),
+                )
+            return lease_expires_at
+
     def purge_expired(self) -> int:
         with self._lock:
             return self._purge_expired_locked(self._now())

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import io
 from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 from .asr_contracts import (
@@ -62,7 +63,11 @@ class FasterWhisperAdapter:
     ) -> None:
         if not model_id.strip():
             raise ValueError("model_id cannot be blank")
-        if model_revision is not None and model_factory is None:
+        if (
+            model_revision is not None
+            and model_factory is None
+            and not Path(model_id).is_absolute()
+        ):
             raise ValueError(
                 "the default faster-whisper loader cannot enforce model_revision; "
                 "use an immutable local model path or inject a revision-aware model_factory"
@@ -74,6 +79,15 @@ class FasterWhisperAdapter:
         self._model_factory = model_factory
         self._model: Any | None = None
         self._backend_version: str | None = None
+
+    def ready(self) -> bool:
+        """Load/probe the optional backend and fail closed without leaking details."""
+
+        try:
+            self._load_model()
+        except Exception:
+            return False
+        return True
 
     def _load_model(self) -> Any:
         if self._model is not None:

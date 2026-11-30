@@ -67,6 +67,7 @@ from .uncertainty import (
     prediction_set,
     predictive_mutual_information,
 )
+from .worker_adapters import FasterWhisperWorkerAdapter, FasterWhisperWorkerConfig
 
 __all__ = [
     "AdapterOutputError",
@@ -99,6 +100,8 @@ __all__ = [
     "EntityRoute",
     "EvidenceStatus",
     "FasterWhisperAdapter",
+    "FasterWhisperWorkerAdapter",
+    "FasterWhisperWorkerConfig",
     "FixtureAsrAdapter",
     "HuggingFaceWhisperAdapter",
     "IssueSeverity",

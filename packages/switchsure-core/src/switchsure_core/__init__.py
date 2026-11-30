@@ -46,6 +46,19 @@ from .security import (
     RateLimitPolicy,
     ScopeAuthorizationPolicy,
 )
+from .worker import (
+    BoundedInferenceWorker,
+    CancellationToken,
+    InferenceBackendUnavailableError,
+    InferenceCancelledError,
+    InferenceContext,
+    InferenceProcessor,
+    InferenceRuntimeError,
+    WorkerReadiness,
+    WorkerState,
+    WorkerVersions,
+)
+
 __all__ = [
     "ALL_PERMISSIONS",
     "Alternative",
@@ -56,7 +69,9 @@ __all__ = [
     "Authenticator",
     "AuthorizationDeniedError",
     "AuthorizationPolicy",
+    "BoundedInferenceWorker",
     "CalibrationStatus",
+    "CancellationToken",
     "CostSensitivePolicy",
     "Credential",
     "Criticality",
@@ -64,6 +79,11 @@ __all__ = [
     "EntityEvidence",
     "EntityType",
     "HeuristicRiskModel",
+    "InferenceBackendUnavailableError",
+    "InferenceCancelledError",
+    "InferenceContext",
+    "InferenceProcessor",
+    "InferenceRuntimeError",
     "InvalidJobTransitionError",
     "JobLease",
     "JobNotFoundError",
@@ -86,6 +106,9 @@ __all__ = [
     "ScopeAuthorizationPolicy",
     "TranscriptEvidence",
     "WordEvidence",
+    "WorkerReadiness",
+    "WorkerState",
+    "WorkerVersions",
     "analyze_transcript",
     "detect_structured_entities",
 ]
