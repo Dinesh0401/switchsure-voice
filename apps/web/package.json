@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "vitest run",
+    "test": "vitest run && node --test scripts/accessibility-evidence.test.mjs",
+    "accessibility:evidence": "node scripts/accessibility-evidence.mjs",
+    "accessibility:gate": "node scripts/accessibility-evidence.mjs verify --file ../../docs/product/accessibility-evidence.json",
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {

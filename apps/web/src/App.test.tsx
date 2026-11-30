@@ -110,6 +110,40 @@ afterEach(() => {
 });
 
 describe("SwitchSure asynchronous review flow", () => {
+  it("exposes a skip link as the first keyboard stop", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.tab();
+
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveFocus();
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+  });
+
+  it("supports the critical review path with keyboard input only", async () => {
+    mockSuccess();
+    const user = userEvent.setup();
+    render(<App />);
+
+    const start = screen.getByRole("button", { name: /Check Tamil/ });
+    start.focus();
+    await user.keyboard("{Enter}");
+
+    const entityInput = await screen.findByLabelText("Check dosage");
+    entityInput.focus();
+    await user.keyboard("{Control>}a{/Control}750 mg");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Confirm dosage" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByText("Confirmed")).toBeVisible();
+    const finish = screen.getByRole("button", { name: "Mark transcript reviewed" });
+    finish.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Reviewed" })).toBeDisabled();
+  });
+
   it("focuses the user on the critical entity and supports undo", async () => {
     mockSuccess();
     const user = userEvent.setup();
@@ -261,6 +295,25 @@ describe("SwitchSure asynchronous review flow", () => {
 
     await user.click(screen.getByRole("button", { name: "Check Tamil–English sample" }));
     await screen.findByRole("heading", { name: "Please check 1 critical detail" });
+
+    const results = await axe(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it("has no automated accessibility violations before a review starts", async () => {
+    const { container } = render(<App />);
+
+    const results = await axe(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it("has no automated accessibility violations in the blocking error state", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const user = userEvent.setup();
+    const { container } = render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /Check Tamil/ }));
+    await screen.findByRole("alert");
 
     const results = await axe(container);
     expect(results.violations).toEqual([]);

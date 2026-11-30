@@ -7,6 +7,13 @@ implemented, but the release gate remains **blocked** until a named tester compl
 manual scenario on the release commit. An empty form is not evidence and must never be presented as
 WCAG conformance.
 
+The machine-readable companion is `accessibility-evidence.json`. Initialize or update it with
+`npm run accessibility:evidence -- <command> ...` from `apps/web`, then run
+`npm run accessibility:gate -- --release-commit <40-character-sha>`. The gate intentionally fails
+until the named tester and reviewer add the exact human-attestation statements shown by the CLI.
+Passing the gate means the declared release scope has complete evidence; it is not a blanket WCAG
+conformance certification.
+
 ## Release identity
 
 | Field | Required evidence |
@@ -57,3 +64,6 @@ open, a required scenario is blocked, evidence is missing, or the tested commit 
 release commit. Product copy and reports must say “manual accessibility validation pending” until
 this record is complete and reviewed.
 
+Automated tooling may populate the automated result only. It must not set `human_observed`, tester
+attestation, reviewer attestation, scenario observations, or assistive-technology observations.
+Those fields are accountable human evidence, and the checked-in template keeps them blocked.

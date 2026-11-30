@@ -142,6 +142,9 @@ export function App() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <header className="site-header">
         <a className="brand" href="#top" aria-label="SwitchSure Voice home">
           <span className="brand-mark" aria-hidden="true">

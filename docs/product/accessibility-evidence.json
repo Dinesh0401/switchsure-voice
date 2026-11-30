@@ -1,0 +1,83 @@
+{
+  "schema_version": 2,
+  "claim": {
+    "target": "WCAG 2.2 AA",
+    "conformance": "not-claimed",
+    "statement": "This record is release evidence, not a blanket WCAG conformance certification."
+  },
+  "human_attestation": {
+    "human_observed": false,
+    "tester_statement": "",
+    "reviewer_statement": ""
+  },
+  "release": {
+    "git_commit": "",
+    "web_build": {
+      "artifact_id": "",
+      "sha256": ""
+    },
+    "api_contract": {
+      "version": "",
+      "openapi_sha256": ""
+    },
+    "tested_at_utc": "",
+    "tester": "",
+    "environment": ""
+  },
+  "automated": {
+    "status": "blocked",
+    "command": "npm test && npm run build",
+    "evidence": ""
+  },
+  "scenarios": {
+    "keyboard-only-start": { "status": "blocked", "evidence": "", "issue": "" },
+    "queue-and-processing": { "status": "blocked", "evidence": "", "issue": "" },
+    "cancel": { "status": "blocked", "evidence": "", "issue": "" },
+    "timeout-and-retry": { "status": "blocked", "evidence": "", "issue": "" },
+    "typed-fallback": { "status": "blocked", "evidence": "", "issue": "" },
+    "critical-entity-review": { "status": "blocked", "evidence": "", "issue": "" },
+    "confirm-and-undo": { "status": "blocked", "evidence": "", "issue": "" },
+    "final-review": { "status": "blocked", "evidence": "", "issue": "" },
+    "zoom-200": { "status": "blocked", "evidence": "", "issue": "" },
+    "narrow-viewport": { "status": "blocked", "evidence": "", "issue": "" },
+    "reduced-motion": { "status": "blocked", "evidence": "", "issue": "" },
+    "windows-high-contrast": { "status": "blocked", "evidence": "", "issue": "" },
+    "screen-reader": { "status": "blocked", "evidence": "", "issue": "" },
+    "low-precision": { "status": "blocked", "evidence": "", "issue": "" }
+  },
+  "assistive_technology": {
+    "desktop-screen-reader": {
+      "platform": "",
+      "browser": "",
+      "technology": "",
+      "version": "",
+      "status": "blocked",
+      "evidence": "",
+      "issue": ""
+    },
+    "keyboard-only": {
+      "platform": "",
+      "browser": "",
+      "technology": "",
+      "version": "",
+      "status": "blocked",
+      "evidence": "",
+      "issue": ""
+    },
+    "windows-high-contrast": {
+      "platform": "",
+      "browser": "",
+      "technology": "",
+      "version": "",
+      "status": "blocked",
+      "evidence": "",
+      "issue": ""
+    }
+  },
+  "review": {
+    "status": "blocked",
+    "reviewer": "",
+    "reviewed_at_utc": "",
+    "evidence": ""
+  }
+}
