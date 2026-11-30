@@ -16,6 +16,8 @@ node_modules/
 apps/web/dist/
 work/
 .env
+deploy/secrets/*
+!deploy/secrets/.gitignore
 *.wav
 *.mp3
 *.flac

@@ -9,6 +9,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from switchsure_core import (
@@ -28,6 +29,9 @@ class AuthMode(StrEnum):
     DISABLED = "disabled"
     AUTHENTICATED = "authenticated"
     ANONYMOUS_PILOT = "anonymous_pilot"
+
+
+MAX_API_KEY_FILE_BYTES = 256 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +76,7 @@ class SecuritySettings:
             mode = AuthMode(raw_mode)
         except ValueError as error:
             raise ValueError("SWITCHSURE_AUTH_MODE is invalid") from error
-        api_keys = _parse_api_keys(values.get("SWITCHSURE_API_KEYS_JSON"))
+        api_keys = _parse_api_keys(_load_api_keys_json(values))
         return cls(
             auth_mode=mode,
             api_keys=api_keys,
@@ -104,6 +108,26 @@ def _bounded_float(values: Mapping[str, str], name: str, default: float) -> floa
         return float(values.get(name, str(default)))
     except ValueError as error:
         raise ValueError(f"{name} must be numeric") from error
+
+
+def _load_api_keys_json(values: Mapping[str, str]) -> str | None:
+    inline = values.get("SWITCHSURE_API_KEYS_JSON")
+    secret_file = values.get("SWITCHSURE_API_KEYS_FILE")
+    if inline and inline.strip() and secret_file and secret_file.strip():
+        raise ValueError(
+            "configure only one of SWITCHSURE_API_KEYS_JSON or SWITCHSURE_API_KEYS_FILE"
+        )
+    if not secret_file or not secret_file.strip():
+        return inline
+
+    path = Path(secret_file)
+    try:
+        size = path.stat().st_size
+        if size > MAX_API_KEY_FILE_BYTES:
+            raise ValueError("SWITCHSURE_API_KEYS_FILE exceeds the configured size limit")
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise ValueError("SWITCHSURE_API_KEYS_FILE could not be read safely") from error
 
 
 def _parse_api_keys(raw: str | None) -> tuple[ApiKeyConfig, ...]:

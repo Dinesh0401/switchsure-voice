@@ -15,6 +15,11 @@ SWITCHSURE_AUTH_MODE=authenticated
 SWITCHSURE_API_KEYS_JSON=[{"subject_id":"pilot_user_01","token":"<high-entropy-secret>","scopes":["evidence:analyze","jobs:submit","jobs:read","jobs:cancel","jobs:retry"]}]
 ```
 
+For an orchestrated deployment, mount the same JSON array as a read-only secret and set
+`SWITCHSURE_API_KEYS_FILE` to its path. The inline and file settings are mutually exclusive, the
+file is bounded to 256 KiB, and any missing, unreadable, oversized, or invalid secret fails startup.
+Do not bake this file into an image or commit it to the repository.
+
 Clients send `Authorization: Bearer <high-entropy-secret>`. Requirements:
 
 - generate at least 256 bits of randomness per token;
@@ -49,4 +54,3 @@ tracked principals. Configure:
 An exhausted owner receives `429 rate_limited` with `Retry-After`. The limiter stores only a SHA-256
 principal digest and token-bucket state. It is process-local; use a reviewed shared atomic adapter
 before horizontal API scaling.
-

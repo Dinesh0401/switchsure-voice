@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -195,6 +196,51 @@ def test_authenticated_mode_rejects_missing_keys_and_duplicate_tokens() -> None:
 
     with pytest.raises(ValueError, match="must be unique"):
         StaticBearerAuthenticator((key("a", TOKEN_A), key("b", TOKEN_A)))
+
+
+def test_api_keys_can_be_loaded_from_bounded_secret_file(tmp_path: Path) -> None:
+    secret_file = tmp_path / "api_keys.json"
+    secret_file.write_text(
+        '[{"subject_id":"principal_a","token":"' + TOKEN_A + '","scopes":["evidence:analyze"]}]',
+        encoding="utf-8",
+    )
+
+    configured = SecuritySettings.from_env(
+        {
+            "SWITCHSURE_AUTH_MODE": "authenticated",
+            "SWITCHSURE_API_KEYS_FILE": str(secret_file),
+        }
+    )
+
+    assert configured.api_keys == (
+        key("principal_a", TOKEN_A, frozenset({Permission.ANALYZE_EVIDENCE.value})),
+    )
+    assert TOKEN_A not in repr(configured)
+
+
+def test_api_key_secret_sources_are_mutually_exclusive(tmp_path: Path) -> None:
+    secret_file = tmp_path / "api_keys.json"
+    secret_file.write_text("[]", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="configure only one"):
+        SecuritySettings.from_env(
+            {
+                "SWITCHSURE_AUTH_MODE": "authenticated",
+                "SWITCHSURE_API_KEYS_JSON": "[]",
+                "SWITCHSURE_API_KEYS_FILE": str(secret_file),
+            }
+        )
+
+
+def test_api_key_secret_file_fails_closed_when_missing_or_too_large(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.json"
+    with pytest.raises(ValueError, match="could not be read safely"):
+        SecuritySettings.from_env({"SWITCHSURE_API_KEYS_FILE": str(missing)})
+
+    oversized = tmp_path / "oversized.json"
+    oversized.write_text("x" * (256 * 1024 + 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="size limit"):
+        SecuritySettings.from_env({"SWITCHSURE_API_KEYS_FILE": str(oversized)})
 
 
 def test_static_authenticator_never_returns_principal_for_wrong_scheme() -> None:
