@@ -1,6 +1,6 @@
 # Phase 1 dataset inventory and manifest template
 
-## Governance status (reviewed 2026-11-23)
+## Governance status (reviewed 2026-11-30)
 
 The machine-readable decision record is
 [`configs/data/dataset-approvals.toml`](../../configs/data/dataset-approvals.toml). Approval is scoped
@@ -19,8 +19,8 @@ This is a governance result, not missing paperwork that may be bypassed.
 | Purpose-built SwitchSure pilot | Critical-entity and accessibility target set | Must be collected | Protocol, consent, withdrawal and retention terms not drafted | Must be assigned before collection | **Blocked** |
 | [Common Voice 27 Tamil](https://mozilladatacollective.com/datasets/cmu5x7cbc00dqo1071wdidlpf) | Tamil real-speech control | Monolingual read speech, not code-switched | CC0-1.0; contribution terms reviewed; no redistribution/re-identification | 984 speakers reported; regenerate disjoint splits from delivered metadata | **Approved: monolingual control only** |
 | [Common Voice 27 English](https://mozilladatacollective.com/datasets?locale=en&q=Common+Voice+Scripted+Speech) | English real-speech control | Monolingual read speech, not code-switched | CC0-1.0; same Common Voice restrictions | Must pin delivered metadata and prefer declared South-Asian accent controls | **Approved: monolingual control only** |
-| [Zhagaram Tamil/Tanglish](https://huggingface.co/datasets/zhagaramlabs/tamil-conversational-speech) | Natural target corpus | Card claims 603.3 hours of Tanglish | Gated custom license; public evidence does not complete consent/use review | Conversation IDs are described; stable speakers and human references need inspection | **Conditional; blocked pending access and review** |
-| [Tamil-English podcast diarization](https://huggingface.co/datasets/Rangasuthan/tamil-english-podcast-diarization) | Exploratory natural audio | Two code-mixed podcasts | Card mixes CC-BY-4.0 with research/non-commercial restrictions; reference transcripts are not contracted | Two recordings, narrow domain, unsuitable independence | **Rejected for ASR benchmark** |
+| [Zhagaram Tamil/Tanglish](https://huggingface.co/datasets/zhagaramlabs/tamil-conversational-speech) | Natural target corpus | Card claims 603.3 hours of Tanglish | Gated custom license; public evidence does not complete consent/use review | Conversation IDs are described, but the public schema has no transcript or speaker-ID field; human references and speaker-disjoint splits cannot yet be verified | **Conditional; blocked pending access and review** |
+| [Tamil-English podcast diarization](https://huggingface.co/datasets/Rangasuthan/tamil-english-podcast-diarization) | Exploratory natural audio | Two code-mixed podcasts (~2.5 hours) | Card declares CC-BY-4.0 but also says research/non-commercial, so permitted use is internally inconsistent | RTTM speaker-turn labels are described, but no contracted utterance-level ASR reference exists; two recordings cannot support the required independent split | **Rejected for ASR benchmark** |
 | [MUCS 2021](https://navana-tech.github.io/MUCS2021/data.html) Tamil | Previously proposed benchmark | Authoritative page/paper make Tamil monolingual; only Hindi-English and Bengali-English are code-switched | Dataset terms do not cure the language-pair mismatch | Not evaluated because target role is invalid | **Rejected as Tamil-English code-switch data** |
 | [IMDA National Speech Corpus](https://www.imda.gov.sg/-/media/imda/files/industry-development/infrastructure/technology/digital-services-lab/2018-11-22-fact-sheet-for-ai-open-source-subfinal-v3_2.pdf) conversational collection | Natural target candidate | Secondary descriptions indicate English/Tamil switching may exist | Singapore Open Data License evidence found; exact acquired part and participant terms not inspected | Requires exact package, speaker/session, transcript audit | **Conditional; blocked pending official access** |
 | [Controlled-access 2026 Tamil-English corpus](https://doi.org/10.1186/s13636-026-00477-y) | Natural target candidate | Paper describes 10 hours / 1,034 real utterances | Institutional approval and DUA required; artifact absent | Paper claims speaker-disjoint data; delivery still must be audited | **Conditional; blocked pending DUA and artifact** |
@@ -30,6 +30,12 @@ The Phase 1 baseline must combine an approved natural Tamil-English target set w
 Tamil and English controls. Synthetic switching may be used only as a separately labelled training
 ablation; it must never enter the locked real-speech test set. Public availability, a repository
 license, or a paper claim alone is insufficient for approval.
+
+The 2026-11-30 re-review found no newly eligible public target corpus. The open podcast corpus may be
+useful later as an explicitly labelled, non-scored robustness sample after its source-license terms
+are reconciled; it cannot produce WER/CER or calibration evidence without trustworthy reference
+transcripts. Zhagaram remains the strongest candidate by scale, but access approval alone would not
+be enough: its delivered artifact must add auditable human references and stable speaker identity.
 
 ## Required manifest entry
 

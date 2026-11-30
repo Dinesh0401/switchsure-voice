@@ -1,5 +1,5 @@
 schema_version = "1.0.0"
-reviewed_on = "2026-11-23"
+reviewed_on = "2026-11-30"
 policy = "An approval is exact-version and exact-use; it does not imply data access."
 
 [[dataset]]
@@ -41,13 +41,14 @@ rationale = "Approved only as a real English monolingual control; it cannot esta
 [[dataset]]
 id = "zhagaram-tamil-conversational"
 title = "Zhagaram Labs Tamil & Tanglish Conversational Speech Corpus"
-version = "unversioned-card-reviewed-2026-11-23"
+version = "unversioned-card-reviewed-2026-11-30"
 decision = "conditional"
 permitted_uses = []
 conditions = [
   "Obtain explicit whitelist approval and the complete license text.",
   "Verify participant consent, withdrawal, retention, and commercial/product research permissions.",
-  "Verify human reference transcripts, stable speaker IDs, and conversation/session IDs in delivered files.",
+  "Verify human reference transcripts and word-level Tamil-English reference quality; the public card lists no transcript field.",
+  "Verify stable speaker IDs; the public card exposes conversation IDs but does not establish speaker-disjoint splitting.",
   "Pin an immutable dataset revision and content hashes before any experiment.",
 ]
 evidence = ["https://huggingface.co/datasets/zhagaramlabs/tamil-conversational-speech"]
@@ -56,7 +57,7 @@ rationale = "Promising natural Tamil-English source, but gated access and the pu
 [[dataset]]
 id = "tamil-english-podcast-diarization"
 title = "Tamil-English Code-Mixed Podcast Diarization Dataset"
-version = "unversioned-card-reviewed-2026-11-23"
+version = "unversioned-card-reviewed-2026-11-30"
 decision = "rejected"
 permitted_uses = []
 conditions = []
