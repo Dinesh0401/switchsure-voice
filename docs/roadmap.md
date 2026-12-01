@@ -23,8 +23,9 @@ data, a pinned local model snapshot, declared reference hardware, and the single
 ## Phase 2 — Boundary-aware uncertainty
 
 Engineering status: dependency-light class-balanced boundary/error heads, baseline ablation,
-calibration-only temperature scaling, split-isolation checks, and matched controls are implemented
-and preregistered. Scientific status: no real-corpus training or three-seed comparison yet.
+calibration-only temperature scaling, split-isolation checks, matched controls, and an exactly
+three-seed fail-closed runner requiring pinned real-GPU evidence are implemented and preregistered.
+Scientific status: no approved real-corpus training or three-seed GPU comparison yet.
 
 - Annotate or derive token LID and switch boundaries.
 - Train token-LID/boundary head and word-confidence estimator.
@@ -34,9 +35,9 @@ and preregistered. Scientific status: no real-corpus training or three-seed comp
 ## Phase 3 — Entity preservation
 
 Engineering status: deterministic Tamil-English structured-value recognition, immutable surfaces,
-reversible canonicalization, candidate-lattice evidence, and conservative review routing are
-implemented. Scientific status: contextual-bias, distractor, per-type risk, and user-study results
-remain pending approved data.
+reversible canonicalization, candidate-lattice evidence, conservative review routing, a strict
+privacy-redacted entity/distractor benchmark, and a fail-closed human-study protocol are implemented.
+Scientific status: real per-type risk and consented user-study results remain pending approved data.
 
 - Add structured-value recognizers and multilingual span model.
 - Add candidate-lattice evidence, phonetic matching, and contextual biasing.
@@ -50,11 +51,11 @@ content-free SQLite lifecycle metadata, ephemeral payload/result retention, TTL 
 leases and renewal, cancellation, retry with fresh payload, typed errors, fail-closed authenticated
 principals and exact scopes, explicit anonymous-pilot mode, bounded per-principal rate limits,
 fixed-cardinality content-free telemetry, a bounded model-neutral worker runtime, a pinned-local
-optional faster-whisper worker adapter, a synthetic content-free load probe, and accessible
-queued/running/error/retry/cancel/typed-fallback states. Pilot status: not deployable yet; an actual
-approved model snapshot on declared GPU hardware, encrypted cross-process payload transport,
-shared multi-replica rate limiting, external OpenTelemetry export, full-service load/security tests,
-and manual WCAG/assistive-technology verification remain pending.
+optional faster-whisper worker adapter, a synthetic content-free load probe, accessible states,
+authenticated AES-256-GCM envelopes with replay defense and deletion acknowledgement, and hardened
+single-host container definitions. Pilot status: not publicly deployable yet; real approved GPU/model
+evidence, workload identity/mTLS/KMS, distributed replay and rate limiting, immutable scanned images,
+external telemetry, load/security tests, and manual WCAG verification remain pending.
 
 - GPU worker and bounded queue, durable metadata, explicit retention.
 - Full WCAG 2.2 AA review and assistive-technology testing.

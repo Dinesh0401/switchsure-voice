@@ -65,10 +65,11 @@ annotation review. Therefore no real zero-shot score is claimed. See the
 [dataset decisions](docs/data/dataset-inventory.md).
 
 Phase 2 engineering adds train-only boundary/error heads, calibration-only temperature scaling,
-matched non-boundary controls, and a declared boundary-aware ablation. Phase 3 engineering adds
-Tamil-English structured-entity recognition, reversible canonicalization, and a time-aligned
-candidate lattice that routes competing values to review. Both phases still require the approved
-real-speech study before any performance claim. See the
+matched controls, a declared ablation, and an exactly three-seed runner that requires pinned real
+GPU evidence. Phase 3 engineering adds Tamil-English structured-entity recognition, reversible
+canonicalization, a time-aligned candidate lattice, and a privacy-redacted entity/distractor
+benchmark. Both phases still require the approved real-speech study before any performance claim.
+See the
 [Phase 2 plan](docs/research/phase2-boundary-aware-plan.md),
 [Phase 3 contract](docs/research/phase3-critical-entity-preservation.md), and
 [roadmap](docs/roadmap.md).
@@ -78,9 +79,10 @@ metadata, ephemeral payload/result retention, fail-closed bearer authentication 
 explicit capability-scoped anonymous pilot mode, per-principal rate limiting, worker lease renewal,
 a bounded model-neutral runtime, pinned-local optional faster-whisper worker wiring, privacy-safe
 fixed-cardinality telemetry, a synthetic load/privacy probe, and an accessible browser flow for
-queueing, polling, cancellation, retry, and typed fallback. This is a pilot foundation, not a
-production deployment: a real approved model snapshot running on declared GPU hardware, encrypted
-cross-process transport, shared multi-replica controls, external telemetry export, full-service
+queueing, polling, cancellation, retry, and typed fallback. Authenticated AES-256-GCM payload
+envelopes and hardened single-host container definitions are now included. This is a pilot
+foundation, not a public production deployment: real approved GPU/model evidence, workload
+identity/mTLS/KMS, shared multi-replica controls, immutable scanned images, external telemetry,
 load/security testing, and manual WCAG/assistive-technology review remain gated. See
 the [pilot API contract](docs/api/pilot-jobs.md),
 [observability contract](docs/operations/pilot-observability.md), and
