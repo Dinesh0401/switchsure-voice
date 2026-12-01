@@ -223,6 +223,10 @@ class BoundedInferenceWorker[PayloadT, ResultT]:
             with self._lock:
                 self._inflight.add(future)
                 self._tokens[future] = context.cancellation
+                # The processor can start before this registration. If shutdown won that race,
+                # propagate its cancellation to the newly registered call before awaiting it.
+                if self._stopped:
+                    context.cancellation.cancel()
             future.add_done_callback(self._forget_future)
             self._await_result(lease.job_id, future, context)
             return True
@@ -260,6 +264,10 @@ class BoundedInferenceWorker[PayloadT, ResultT]:
                     timeout=min(remaining, self._heartbeat_interval.total_seconds())
                 )
             except TimeoutError:
+                if context.cancellation.is_cancelled:
+                    future.cancel()
+                    self._safe_fail(job_id, "inference_cancelled")
+                    return
                 try:
                     self._queue.renew_lease(job_id=job_id, worker_id=self._worker_id)
                 except InvalidJobTransitionError:
