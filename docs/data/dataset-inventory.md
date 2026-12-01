@@ -1,6 +1,6 @@
 # Phase 1 dataset inventory and manifest template
 
-## Governance status (reviewed 2026-11-30)
+## Governance status (reviewed 2026-12-01)
 
 The machine-readable decision record is
 [`configs/data/dataset-approvals.toml`](../../configs/data/dataset-approvals.toml). Approval is scoped
@@ -25,14 +25,23 @@ This is a governance result, not missing paperwork that may be bypassed.
 | [MUCS 2021](https://navana-tech.github.io/MUCS2021/data.html) Tamil | Previously proposed benchmark | Authoritative page/paper make Tamil monolingual; only Hindi-English and Bengali-English are code-switched | Dataset terms do not cure the language-pair mismatch | Not evaluated because target role is invalid | **Rejected as Tamil-English code-switch data** |
 | [IMDA National Speech Corpus](https://www.imda.gov.sg/-/media/imda/files/industry-development/infrastructure/technology/digital-services-lab/2018-11-22-fact-sheet-for-ai-open-source-subfinal-v3_2.pdf) conversational collection | Natural target candidate | Secondary descriptions indicate English/Tamil switching may exist | Singapore Open Data License evidence found; exact acquired part and participant terms not inspected | Requires exact package, speaker/session, transcript audit | **Conditional; blocked pending official access** |
 | [Controlled-access 2026 Tamil-English corpus](https://doi.org/10.1186/s13636-026-00477-y) | Natural target candidate | Paper describes 10 hours / 1,034 real utterances | Institutional approval and DUA required; artifact absent | Paper claims speaker-disjoint data; delivery still must be audited | **Conditional; blocked pending DUA and artifact** |
-| FLEURS, IndicVoices, LT-EDI resources | Auxiliary candidates | Not established as natural Tamil-English switching | Exact release/consent review incomplete | Not reviewed | **Unverified; no use approved** |
+| [AI4Bharat IndicVoices Tamil](https://huggingface.co/datasets/ai4bharat/IndicVoices/tree/21fd45013ce5870e52d89d38b2cb88b834e02f8e) | Natural target candidate | Natural Tamil audio and transcripts may retain English words, but row-level acoustic switching has not been measured | CC-BY-4.0; authenticated access and collection-consent review still required for this use | Card exposes speaker IDs; delivered session keys, hashes, and four-way disjointness remain unaudited | **Conditional; strongest open candidate, blocked pending artifact audit** |
+| [Adamantium Tamil](https://huggingface.co/datasets/emhaihsan/adamantium) | Proposed multilingual control | Tamil slice is sourced from OpenSLR SLR65; no evidence that it is natural Tamil-English switching | Mixed-source aggregate with license `other` | Speaker IDs exist only when available | **Rejected as target corpus** |
+| FLEURS and LT-EDI resources | Auxiliary candidates | Not established as natural Tamil-English switching | Exact release/consent review incomplete | Not reviewed | **Unverified; no use approved** |
 
 The Phase 1 baseline must combine an approved natural Tamil-English target set with the approved
 Tamil and English controls. Synthetic switching may be used only as a separately labelled training
 ablation; it must never enter the locked real-speech test set. Public availability, a repository
 license, or a paper claim alone is insufficient for approval.
 
-The 2026-11-30 re-review found no newly eligible natural public target corpus. Numo v1.0 is a useful
+The 2026-12-01 re-review found no newly eligible natural public target corpus. IndicVoices Tamil is
+the strongest open candidate found because the official card declares natural speech, transcripts,
+speaker IDs, and CC-BY-4.0 terms. It remains conditional: access is gated and the public evidence
+does not quantify genuine intra-utterance Tamil-English switches or complete the delivered
+session/hash and intended-use consent audit. Adamantium was rejected for the target role because
+its Tamil slice is OpenSLR SLR65 rather than an established natural Tamil-English corpus.
+
+Numo v1.0 is a useful
 new candidate for a separately reported scripted read-speech slice because its public card declares
 references, speaker IDs, audio hashes, and some English-bearing Tamil prompts. It cannot substitute
 for the natural target, and its gated contact-information form plus delivered contents require a

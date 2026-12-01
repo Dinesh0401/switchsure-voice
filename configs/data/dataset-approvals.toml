@@ -1,5 +1,5 @@
 schema_version = "1.0.0"
-reviewed_on = "2026-11-30"
+reviewed_on = "2026-12-01"
 policy = "An approval is exact-version and exact-use; it does not imply data access."
 
 [[dataset]]
@@ -106,3 +106,33 @@ conditions = [
 ]
 evidence = ["https://doi.org/10.1186/s13636-026-00477-y"]
 rationale = "The paper describes real consented Tamil-English speech, but access is controlled and no DUA or artifact is available in this workspace."
+
+[[dataset]]
+id = "ai4bharat-indicvoices-tamil"
+title = "AI4Bharat IndicVoices - Tamil"
+version = "21fd45013ce5870e52d89d38b2cb88b834e02f8e-card-review"
+decision = "conditional"
+permitted_uses = []
+license = "CC-BY-4.0"
+conditions = [
+  "Obtain user-controlled Hugging Face access and pin the exact downloaded dataset revision and file hashes.",
+  "Audit the Tamil rows to quantify genuine intra-utterance Tamil-English switching; do not treat English gloss markup as acoustic code-switch evidence.",
+  "Review the collection consent and privacy documentation for the intended research, retention, and derived-artifact uses.",
+  "Verify transcript fidelity, stable speaker and session identifiers, and audio/transcript hashes on the delivered artifact.",
+  "Create speaker- and session-disjoint train, calibration, validation, and locked-test splits before use.",
+]
+evidence = [
+  "https://huggingface.co/datasets/ai4bharat/IndicVoices/tree/21fd45013ce5870e52d89d38b2cb88b834e02f8e",
+  "https://aclanthology.org/2024.findings-acl.639/",
+]
+rationale = "The official release provides natural Tamil speech, human transcripts, speaker IDs, and CC-BY-4.0 terms, making it the strongest open candidate found. It is not approved as the target until authenticated row/audio inspection proves real Tamil-English switches and completes consent, session, and hash review."
+
+[[dataset]]
+id = "adamantium-tamil"
+title = "Adamantium multilingual ASR dataset - Tamil slice"
+version = "v1.1-card-reviewed-2026-12-01"
+decision = "rejected"
+permitted_uses = []
+conditions = []
+evidence = ["https://huggingface.co/datasets/emhaihsan/adamantium"]
+rationale = "The card identifies the Tamil slice as OpenSLR SLR65 rather than a natural Tamil-English corpus. A generic code_switch field does not establish target-language switching, and speaker IDs are only present when available."
