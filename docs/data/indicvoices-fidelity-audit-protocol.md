@@ -57,3 +57,30 @@ The pack is local and ignored by Git. It contains relative paths, content hashes
 record IDs, and blank review fields; it contains no audio bytes, transcript surfaces, or
 unsanitized columns. Completed reviewer sheets must be stored beside it under the ignored
 `artifacts/review/` directory and hashed before governance review.
+
+## Machine scoring after human review
+
+Each reviewer exports one JSONL row per `record_id` with only the categorical fields below;
+the scorer rejects transcript, hypothesis, token, and audio-path fields:
+
+```json
+{"record_id":"<manifest-record-id>","reviewer_id":"reviewer-a","audio_usable":"yes","transcript_faithful":"yes","english_acoustic_realized":"yes","switch_topology":"intra_sentential","notes":null}
+```
+
+The two sheets must contain exactly the pack's record IDs. If reviewers disagree on any
+categorical field, place a third-reviewer row for each disagreement in
+`indicvoices-validation-fidelity-pack-adjudication.jsonl`; no silent tie-breaking is allowed.
+After the human review and privacy/consent check, run:
+
+```powershell
+uv run switchsure-fidelity-score `
+  --pack artifacts/review/indicvoices-validation-fidelity-pack.json `
+  --reviewer-a artifacts/review/indicvoices-reviewer-a.jsonl `
+  --reviewer-b artifacts/review/indicvoices-reviewer-b.jsonl `
+  --output artifacts/review/indicvoices-validation-fidelity-score.json `
+  --privacy-consent-clear
+```
+
+The output is `pass` only when the predeclared audio, transcript, and kappa thresholds pass;
+otherwise it is `blocked`. This command scores human labels but never creates them and does not
+authorize code-switch evaluation by itself.

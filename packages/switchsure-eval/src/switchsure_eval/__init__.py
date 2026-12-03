@@ -25,6 +25,13 @@ from .experiments import (
     paired_speaker_bootstrap,
     summarize_subgroups,
 )
+from .fidelity_review import (
+    FidelityReviewError,
+    FidelityReviewScore,
+    load_fidelity_review_sheet,
+    score_fidelity_review,
+    write_fidelity_review_score,
+)
 from .indicvoices import (
     build_fidelity_review_pack,
     write_fidelity_review_pack,
@@ -128,6 +135,8 @@ __all__ = [
     "ErrorCount",
     "ErrorTaxonomyCounts",
     "EvidenceArtifact",
+    "FidelityReviewError",
+    "FidelityReviewScore",
     "GateClause",
     "GateOperator",
     "GateStatus",
@@ -169,6 +178,7 @@ __all__ = [
     "load_boundary_observations",
     "load_dataset_approvals",
     "load_dataset_manifest",
+    "load_fidelity_review_sheet",
     "load_publication_evidence",
     "normalize_transcript",
     "orchestrate_phase2",
@@ -182,10 +192,12 @@ __all__ = [
     "render_report",
     "risk_coverage_curve",
     "run_benchmark",
+    "score_fidelity_review",
     "summarize_subgroups",
     "word_error_counts",
     "word_error_rate",
     "write_artifact",
     "write_fidelity_review_pack",
+    "write_fidelity_review_score",
     "write_publication_bundle",
 ]
