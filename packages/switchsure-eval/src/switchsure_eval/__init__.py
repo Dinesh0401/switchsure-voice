@@ -1,5 +1,14 @@
 """SwitchSure evaluation metrics."""
 
+from .boundary_annotation import (
+    ACOUSTIC_BANDS,
+    LANGUAGE_LABELS,
+    BoundaryAnnotationError,
+    BoundaryAnnotationSummary,
+    validate_boundary_annotation_files,
+    validate_boundary_annotations,
+    write_boundary_annotation_summary,
+)
 from .experiments import (
     PHASE1_RELEASE_GATES,
     ArtifactRevision,
@@ -108,6 +117,8 @@ from .whisper_benchmark import (
 )
 
 __all__ = [
+    "ACOUSTIC_BANDS",
+    "LANGUAGE_LABELS",
     "NORMALIZATION_VERSION",
     "PHASE1_RELEASE_GATES",
     "AcceleratorBackend",
@@ -120,6 +131,8 @@ __all__ = [
     "BenchmarkBackend",
     "BenchmarkConfig",
     "BootstrapInterval",
+    "BoundaryAnnotationError",
+    "BoundaryAnnotationSummary",
     "CheckStatus",
     "ClaimStatus",
     "CommandParameter",
@@ -194,9 +207,12 @@ __all__ = [
     "run_benchmark",
     "score_fidelity_review",
     "summarize_subgroups",
+    "validate_boundary_annotation_files",
+    "validate_boundary_annotations",
     "word_error_counts",
     "word_error_rate",
     "write_artifact",
+    "write_boundary_annotation_summary",
     "write_fidelity_review_pack",
     "write_fidelity_review_score",
     "write_publication_bundle",

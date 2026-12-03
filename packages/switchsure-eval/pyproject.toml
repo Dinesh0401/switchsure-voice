@@ -17,6 +17,7 @@ asr = [
 switchsure-indicvoices-audit = "switchsure_eval.indicvoices_cli:main"
 switchsure-fidelity-review = "switchsure_eval.fidelity_review_cli:main"
 switchsure-fidelity-score = "switchsure_eval.fidelity_score_cli:main"
+switchsure-boundary-annotation = "switchsure_eval.boundary_annotation_cli:main"
 switchsure-publication = "switchsure_eval.publication_cli:main"
 
 [build-system]
