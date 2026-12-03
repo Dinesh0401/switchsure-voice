@@ -31,9 +31,14 @@ Before inspecting outcomes, the audit passes only if:
 
 1. at least 95% of items are `audio_usable=yes`;
 2. at least 90% of items are `transcript_faithful=yes` among usable items;
-3. both reviewers reach Cohen's kappa >= 0.80 on `audio_usable` and
-   `english_acoustic_realized` after adjudicating only disagreements; and
-4. no privacy, consent, or withdrawal concern is discovered.
+3. Cohen's kappa is at least 0.80 for both `audio_usable` and
+   `english_acoustic_realized`, calculated on the independent labels before adjudication.
+   If every label for a field is `yes` in both sheets, kappa is undefined and the score records
+   `null`. Unanimous positive labels satisfy the agreement gate for that field.
+4. at least one usable, faithful clip contains acoustically verified English with a confirmed
+   switch topology. The score reports this count. This is a minimum evidence check, and any
+   benchmark coverage requirement must be assessed separately.
+5. no privacy, consent, or withdrawal concern is discovered.
 
 Failure keeps the dataset conditional and requires a new review or exclusion rule. Passing this
 sample does not authorize locked-test access; it only supplies evidence for a separate exact-use
@@ -67,7 +72,8 @@ the scorer rejects transcript, hypothesis, token, and audio-path fields:
 {"record_id":"<manifest-record-id>","reviewer_id":"reviewer-a","audio_usable":"yes","transcript_faithful":"yes","english_acoustic_realized":"yes","switch_topology":"intra_sentential","notes":null}
 ```
 
-The two sheets must contain exactly the pack's record IDs. If reviewers disagree on any
+Use the registered 48-item validation pack generated with seed `20261203`. Each sheet has
+one reviewer identifier, and the two sheets must contain exactly the pack's record IDs. If reviewers disagree on any
 categorical field, place a third-reviewer row for each disagreement in
 `indicvoices-validation-fidelity-pack-adjudication.jsonl`; no silent tie-breaking is allowed.
 After the human review and privacy/consent check, run:
@@ -81,6 +87,5 @@ uv run switchsure-fidelity-score `
   --privacy-consent-clear
 ```
 
-The output is `pass` only when the predeclared audio, transcript, and kappa thresholds pass;
-otherwise it is `blocked`. This command scores human labels but never creates them and does not
-authorize code-switch evaluation by itself.
+The score records SHA-256 hashes of the exact pack and sheets used, including adjudication
+when applicable. A pass supplies evidence for a separate exact-use decision.

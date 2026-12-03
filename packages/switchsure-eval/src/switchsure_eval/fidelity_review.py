@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +43,7 @@ _CATEGORICAL = {
         ("none", "inter_sentential", "intra_sentential", "tag", "ambiguous")
     ),
 }
+_CONFIRMED_TOPOLOGIES = frozenset(("inter_sentential", "intra_sentential", "tag"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,11 +53,13 @@ class FidelityReviewScore:
     schema_version: str
     status: str
     dataset_manifest_hash: str
+    input_hashes: dict[str, str]
     sample_size: int
+    confirmed_switch_count: int
     audio_usable_rate: float
     transcript_faithful_rate_among_usable: float
-    kappa_audio_usable: float
-    kappa_english_acoustic_realized: float
+    kappa_audio_usable: float | None
+    kappa_english_acoustic_realized: float | None
     disagreement_count: int
     privacy_consent_clear: bool
     issues: tuple[str, ...]
@@ -63,9 +68,13 @@ class FidelityReviewScore:
         return json.dumps(asdict(self), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
-def _read_jsonl(path: Path) -> tuple[dict[str, Any], ...]:
+def _parse_review_sheet(content: bytes, path: Path) -> tuple[dict[str, Any], ...]:
+    try:
+        lines = content.decode("utf-8").splitlines()
+    except UnicodeDecodeError as error:
+        raise FidelityReviewError(f"{path.name} must be UTF-8") from error
     rows: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for line_number, line in enumerate(lines, 1):
         if not line.strip():
             raise FidelityReviewError(f"{path.name} line {line_number} is blank")
         try:
@@ -77,13 +86,6 @@ def _read_jsonl(path: Path) -> tuple[dict[str, Any], ...]:
         rows.append(dict(value))
     if not rows:
         raise FidelityReviewError(f"{path.name} is empty")
-    return tuple(rows)
-
-
-def load_fidelity_review_sheet(path: Path) -> tuple[dict[str, Any], ...]:
-    """Load one reviewer JSONL sheet and reject content-bearing fields."""
-
-    rows = _read_jsonl(path)
     seen: set[str] = set()
     for line_number, row in enumerate(rows, 1):
         forbidden = sorted(_FORBIDDEN_FIELDS & set(row))
@@ -107,22 +109,33 @@ def load_fidelity_review_sheet(path: Path) -> tuple[dict[str, Any], ...]:
             raise FidelityReviewError(f"{path.name} line {line_number} needs reviewer_id")
         for field, allowed in _CATEGORICAL.items():
             value = row.get(field)
-            if value not in allowed:
-                raise FidelityReviewError(
-                    f"{path.name} line {line_number} has invalid {field}: {value!r}"
-                )
+            if not isinstance(value, str) or value not in allowed:
+                raise FidelityReviewError(f"{path.name} line {line_number} has invalid {field}")
+        if (
+            row["switch_topology"] in _CONFIRMED_TOPOLOGIES
+            and row["english_acoustic_realized"] != "yes"
+        ):
+            raise FidelityReviewError(
+                f"{path.name} line {line_number} has a switch without confirmed spoken English"
+            )
         notes = row.get("notes")
         if notes is not None and not isinstance(notes, str):
             raise FidelityReviewError(
                 f"{path.name} line {line_number} notes must be a string or null"
             )
-    return rows
+    return tuple(rows)
 
 
-def _load_pack(path: Path) -> tuple[str, tuple[str, ...]]:
+def load_fidelity_review_sheet(path: Path) -> tuple[dict[str, Any], ...]:
+    """Load one reviewer JSONL sheet and reject content-bearing fields."""
+
+    return _parse_review_sheet(path.read_bytes(), path)
+
+
+def _load_pack(content: bytes) -> tuple[str, tuple[str, ...]]:
     try:
-        root = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
+        root = json.loads(content.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise FidelityReviewError("review pack is not valid JSON") from error
     if not isinstance(root, Mapping):
         raise FidelityReviewError("review pack must be an object")
@@ -136,11 +149,20 @@ def _load_pack(path: Path) -> tuple[str, tuple[str, ...]]:
     }:
         raise FidelityReviewError("review pack privacy declaration is not fail-closed")
     manifest_hash = root.get("dataset_manifest_hash")
-    if not isinstance(manifest_hash, str) or not manifest_hash.startswith("sha256:"):
+    if not isinstance(manifest_hash, str) or not re.fullmatch(
+        r"sha256:[0-9a-f]{64}", manifest_hash
+    ):
         raise FidelityReviewError("review pack dataset_manifest_hash must be pinned")
     items = root.get("items")
-    if not isinstance(items, list) or not items:
-        raise FidelityReviewError("review pack items must be non-empty")
+    sample = root.get("sample")
+    if (
+        not isinstance(sample, Mapping)
+        or sample.get("split") != "validation"
+        or sample.get("seed") != 20261203
+        or not isinstance(items, list)
+        or len(items) != 48
+    ):
+        raise FidelityReviewError("expected the registered 48-item validation review pack")
     record_ids: list[str] = []
     for item in items:
         if not isinstance(item, Mapping):
@@ -163,7 +185,7 @@ def _load_pack(path: Path) -> tuple[str, tuple[str, ...]]:
     return manifest_hash, tuple(record_ids)
 
 
-def _kappa(left: Sequence[str], right: Sequence[str]) -> float:
+def _kappa(left: Sequence[str], right: Sequence[str]) -> float | None:
     if len(left) != len(right) or not left:
         raise FidelityReviewError("Cohen's kappa requires equally sized non-empty sheets")
     n = len(left)
@@ -173,8 +195,27 @@ def _kappa(left: Sequence[str], right: Sequence[str]) -> float:
     categories = set(left_counts) | set(right_counts)
     expected = sum(left_counts[item] * right_counts[item] for item in categories) / (n * n)
     if expected == 1.0:
-        return 1.0 if observed == 1.0 else 0.0
+        return None
     return (observed - expected) / (1.0 - expected)
+
+
+def _agreement(
+    left: Sequence[str], right: Sequence[str], field: str, issues: list[str]
+) -> float | None:
+    kappa = _kappa(left, right)
+    if kappa is None:
+        if (set(left) | set(right)) != {"yes"}:
+            issues.append(f"kappa_{field}_undefined_without_unanimous_yes")
+    elif kappa < 0.80:
+        issues.append(f"kappa_{field}_below_0.80")
+    return kappa
+
+
+def _reviewer_identity(rows: Sequence[Mapping[str, Any]]) -> str:
+    reviewer_ids = {str(row["reviewer_id"]).strip().casefold() for row in rows}
+    if len(reviewer_ids) != 1:
+        raise FidelityReviewError("each review sheet must identify a single reviewer")
+    return reviewer_ids.pop()
 
 
 def score_fidelity_review(
@@ -186,17 +227,21 @@ def score_fidelity_review(
 ) -> FidelityReviewScore:
     """Score two independent sheets and adjudicate only disagreements.
 
-    A disagreement requires a matching ``adjudication`` JSONL row in both sheets' parent
+    A disagreement requires a matching ``adjudication`` JSONL row in the pack's parent
     directory named ``<pack-stem>-adjudication.jsonl``. The adjudication file is optional
     when reviewers agree on every categorical field.
     """
 
-    manifest_hash, expected_ids = _load_pack(pack_path)
-    left = load_fidelity_review_sheet(reviewer_a_path)
-    right = load_fidelity_review_sheet(reviewer_b_path)
-    left_reviewers = {str(row["reviewer_id"]) for row in left}
-    right_reviewers = {str(row["reviewer_id"]) for row in right}
-    if left_reviewers & right_reviewers:
+    inputs = {
+        "pack": pack_path.read_bytes(),
+        "reviewer_a": reviewer_a_path.read_bytes(),
+        "reviewer_b": reviewer_b_path.read_bytes(),
+    }
+    manifest_hash, expected_ids = _load_pack(inputs["pack"])
+    left = _parse_review_sheet(inputs["reviewer_a"], reviewer_a_path)
+    right = _parse_review_sheet(inputs["reviewer_b"], reviewer_b_path)
+    reviewers = {_reviewer_identity(left), _reviewer_identity(right)}
+    if len(reviewers) != 2:
         raise FidelityReviewError("reviewer sheets must identify independent reviewers")
     left_by_id = {row["record_id"]: row for row in left}
     right_by_id = {row["record_id"]: row for row in right}
@@ -208,8 +253,7 @@ def score_fidelity_review(
         record_id
         for record_id in expected_ids
         if any(
-            left_by_id[record_id][field] != right_by_id[record_id][field]
-            for field in _CATEGORICAL
+            left_by_id[record_id][field] != right_by_id[record_id][field] for field in _CATEGORICAL
         )
     }
     adjudication_path = pack_path.with_name(f"{pack_path.stem}-adjudication.jsonl")
@@ -219,8 +263,11 @@ def score_fidelity_review(
             raise FidelityReviewError(
                 f"{len(mismatches)} reviewer disagreements require {adjudication_path.name}"
             )
-        for row in load_fidelity_review_sheet(adjudication_path):
-            adjudicated[row["record_id"]] = row
+        inputs["adjudication"] = adjudication_path.read_bytes()
+        adjudication = _parse_review_sheet(inputs["adjudication"], adjudication_path)
+        if _reviewer_identity(adjudication) in reviewers:
+            raise FidelityReviewError("adjudication must identify an independent third reviewer")
+        adjudicated = {row["record_id"]: row for row in adjudication}
         if set(adjudicated) != mismatches:
             raise FidelityReviewError(
                 "adjudication must contain exactly the disagreement record IDs"
@@ -237,30 +284,42 @@ def score_fidelity_review(
         if usable_rows
         else 0.0
     )
+    confirmed_switch_count = sum(
+        row["transcript_faithful"] == "yes"
+        and row["english_acoustic_realized"] == "yes"
+        and row["switch_topology"] in _CONFIRMED_TOPOLOGIES
+        for row in usable_rows
+    )
     issues: list[str] = []
-    kappa_audio = _kappa(
+    kappa_audio = _agreement(
         [left_by_id[item]["audio_usable"] for item in expected_ids],
         [right_by_id[item]["audio_usable"] for item in expected_ids],
+        "audio_usable",
+        issues,
     )
-    kappa_english = _kappa(
+    kappa_english = _agreement(
         [left_by_id[item]["english_acoustic_realized"] for item in expected_ids],
         [right_by_id[item]["english_acoustic_realized"] for item in expected_ids],
+        "english_acoustic_realized",
+        issues,
     )
     if audio_rate < 0.95:
         issues.append("audio_usable_rate_below_0.95")
     if faithful_rate < 0.90:
         issues.append("transcript_faithful_rate_below_0.90")
-    if kappa_audio < 0.80:
-        issues.append("kappa_audio_usable_below_0.80")
-    if kappa_english < 0.80:
-        issues.append("kappa_english_acoustic_realized_below_0.80")
+    if confirmed_switch_count == 0:
+        issues.append("no_confirmed_switch_in_usable_faithful_audio")
     if not privacy_consent_clear:
         issues.append("privacy_or_consent_review_not_cleared")
     return FidelityReviewScore(
-        schema_version="1.0.0",
+        schema_version="2.0.0",
         status="pass" if not issues else "blocked",
         dataset_manifest_hash=manifest_hash,
+        input_hashes={
+            label: "sha256:" + sha256(content).hexdigest() for label, content in inputs.items()
+        },
         sample_size=len(final_rows),
+        confirmed_switch_count=confirmed_switch_count,
         audio_usable_rate=audio_rate,
         transcript_faithful_rate_among_usable=faithful_rate,
         kappa_audio_usable=kappa_audio,

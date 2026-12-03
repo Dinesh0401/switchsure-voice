@@ -317,8 +317,7 @@ def _nvml_hardware() -> _NvmlHardware | None:
         nvml.nvmlInit()
         initialized = True
         handles = tuple(
-            nvml.nvmlDeviceGetHandleByIndex(index)
-            for index in range(nvml.nvmlDeviceGetCount())
+            nvml.nvmlDeviceGetHandleByIndex(index) for index in range(nvml.nvmlDeviceGetCount())
         )
         if not handles:
             return None
@@ -373,8 +372,7 @@ class _GpuMemoryTracker(AbstractContextManager["_GpuMemoryTracker"]):
         try:
             nvml.nvmlInit()
             handles = tuple(
-                nvml.nvmlDeviceGetHandleByIndex(index)
-                for index in range(nvml.nvmlDeviceGetCount())
+                nvml.nvmlDeviceGetHandleByIndex(index) for index in range(nvml.nvmlDeviceGetCount())
             )
         except Exception:  # pragma: no cover - hardware/driver dependent
             with suppress(Exception):
