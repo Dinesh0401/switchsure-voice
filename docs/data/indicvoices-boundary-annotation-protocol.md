@@ -62,3 +62,20 @@ dataset-use approval is recorded; the Phase 1 validation artifact hash is pinned
 test ledger is untouched. The registered seeds are `20261123`, `20261124`, and `20261125`. Fit
 calibration on calibration speakers only, select on validation, and report all three seed outputs
 with speaker-level paired bootstrap intervals.
+
+## Machine handoff check
+
+After the human JSONL handoff is complete, validate it against the frozen manifest before any
+training or inference:
+
+```powershell
+uv run switchsure-boundary-annotation `
+  --manifest artifacts/manifests/indicvoices-tamil-lexical-manifest.json `
+  --observations artifacts/annotations/tamil-english-boundary.jsonl `
+  --output artifacts/annotations/tamil-english-boundary-summary.json
+```
+
+The validator checks manifest identity, speaker/session/split isolation, protocol language and
+acoustic labels, complete boundary/error gold labels, and bilingual coverage. It rejects locked
+test rows unless `--allow-locked-test` is explicitly supplied. A blocked summary is still written
+for auditability; no labels are inferred and no model run starts from a blocked handoff.
