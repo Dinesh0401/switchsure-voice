@@ -2,18 +2,18 @@
 
 ## Current evidence status
 
-No real Tamil-English Whisper score has been produced in this workspace. On 2026-11-23 the local
-preflight found all of the following blockers:
+No registered Tamil-English Whisper score has been produced in this workspace yet. The execution
+stack is now ready: the pinned faster-whisper large-v3-turbo snapshot is available locally at
+`artifacts/models/large-v3-turbo/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` with content hash
+`sha256:1282821b092f9083adfdb28519965a632b6667a51dc0f1cfbd106cdf90a88ab0`, and the environment
+has a CUDA-capable NVIDIA GeForce RTX 4050 Laptop GPU (6,141 MiB) with NVML telemetry. A one-file
+CUDA load/inference smoke test passed, but it is interface evidence only and must never be
+reported as model quality.
 
-- the dataset inventory remains discovery-only; no strictly approved manifest or speech files are
-  present;
-- the registered model revision is `UNPINNED` and no content-addressed local CTranslate2 snapshot
-  is configured;
-- `faster-whisper`, `transformers`, and `torch` are not installed;
-- no NVIDIA accelerator is visible to the local environment.
-
-These are execution blockers, not failed model results. The deterministic fixture smoke test is
-interface evidence only and must never be reported as model quality.
+The real run remains blocked by the exact dataset-use gate: the IndicVoices artifact is conditional
+until transcript/audio fidelity and acoustic switch annotation review are completed. The runner
+has been exercised against the generated four-way manifest and returns `dataset_use_not_approved`
+without starting inference.
 
 ## Fail-closed runner
 
@@ -52,9 +52,11 @@ without persisting exception text.
    machine-readable approval registry (and separately for `locked_test` before test access).
 2. Materialize a strict manifest with verified license and consent evidence, hashes, and
    speaker/session-disjoint train, calibration, validation, and locked-test partitions.
-3. Install and lock the backend environment.
-4. Materialize a local model snapshot and set `model_revision` to its `sha256:<tree digest>`.
-5. Run the validation split, resolve only pipeline failures, then authorize the one preregistered
+3. Install and lock the backend environment (the current lock pins faster-whisper, PyAV, and NVML).
+4. Materialize and verify the local model snapshot; the current Phase 1 config records its
+   `sha256:<tree digest>`.
+5. Complete the dataset-use review, then run the validation split, resolve only pipeline failures,
+   and authorize the one preregistered
    locked-test access. Do not use test results to choose decoding or normalization settings.
 
 The runner currently reports corpus-level recognition and systems metrics. Switch-region, entity,
