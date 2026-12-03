@@ -9,24 +9,13 @@ import json
 import subprocess
 import tomllib
 from collections.abc import Mapping, Sequence
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 from switchsure_ml.asr_adapters import FasterWhisperAdapter
-from switchsure_ml.data_governance import (
-    ApprovalDecision,
-    DatasetApproval,
-    DatasetUse,
-)
-from switchsure_ml.dataset_manifest import (
-    DataRecord,
-    DatasetManifest,
-    DatasetSource,
-    DataSplit,
-    EvidenceStatus,
-)
+from switchsure_ml.dataset_manifest import DataSplit
 
+from .research_io import load_dataset_approvals, load_dataset_manifest
 from .whisper_benchmark import (
     BenchmarkBackend,
     BenchmarkConfig,
@@ -35,6 +24,11 @@ from .whisper_benchmark import (
     run_benchmark,
     write_artifact,
 )
+
+# Kept for callers that used the original private helpers before input loading
+# became shared by Phase 1 and Phase 2.
+_load_manifest = load_dataset_manifest
+_load_approvals = load_dataset_approvals
 
 
 def _sha256_file(path: Path) -> str:
@@ -70,117 +64,11 @@ def _text(value: object, name: str) -> str:
 
 
 def _optional_text(value: object, name: str) -> str | None:
+    """Compatibility helper retained for callers of the former local loader."""
+
     if value is None:
         return None
     return _text(value, name)
-
-
-def _load_manifest(path: Path) -> DatasetManifest:
-    root = _mapping(json.loads(path.read_text(encoding="utf-8")), "manifest")
-    sources: list[DatasetSource] = []
-    raw_sources = root.get("sources")
-    if not isinstance(raw_sources, list):
-        raise ValueError("manifest sources must be a list")
-    for raw in raw_sources:
-        item = _mapping(raw, "dataset source")
-        sources.append(
-            DatasetSource(
-                dataset_id=_text(item.get("dataset_id"), "dataset_id"),
-                title=_text(item.get("title"), "title"),
-                version=_text(item.get("version"), "version"),
-                source_uri=_text(item.get("source_uri"), "source_uri"),
-                provenance=_text(item.get("provenance"), "provenance"),
-                license_status=EvidenceStatus(_text(item.get("license_status"), "license_status")),
-                consent_status=EvidenceStatus(_text(item.get("consent_status"), "consent_status")),
-                license_expression=_optional_text(
-                    item.get("license_expression"), "license_expression"
-                ),
-                consent_statement=_optional_text(
-                    item.get("consent_statement"), "consent_statement"
-                ),
-            )
-        )
-
-    records: list[DataRecord] = []
-    raw_records = root.get("records")
-    if not isinstance(raw_records, list):
-        raise ValueError("manifest records must be a list")
-    for raw in raw_records:
-        item = _mapping(raw, "data record")
-        languages = item.get("languages")
-        metadata = item.get("metadata", {})
-        if not isinstance(languages, list) or not all(
-            isinstance(value, str) for value in languages
-        ):
-            raise ValueError("record languages must be a list of strings")
-        metadata_map = _mapping(metadata, "record metadata")
-        records.append(
-            DataRecord(
-                record_id=_text(item.get("record_id"), "record_id"),
-                dataset_id=_text(item.get("dataset_id"), "dataset_id"),
-                audio_path=_text(item.get("audio_path"), "audio_path"),
-                audio_sha256=_text(item.get("audio_sha256"), "audio_sha256"),
-                split=DataSplit(_text(item.get("split"), "split")),
-                speaker_id=_text(item.get("speaker_id"), "speaker_id"),
-                session_id=_text(item.get("session_id"), "session_id"),
-                duration_ms=int(item.get("duration_ms", 0)),
-                languages=tuple(languages),
-                transcript_path=_optional_text(item.get("transcript_path"), "transcript_path"),
-                metadata=tuple(
-                    sorted(
-                        (
-                            _text(key, "metadata key"),
-                            _text(value, "metadata value"),
-                        )
-                        for key, value in metadata_map.items()
-                    )
-                ),
-            )
-        )
-    return DatasetManifest(
-        manifest_id=_text(root.get("manifest_id"), "manifest_id"),
-        schema_version=_text(root.get("schema_version"), "schema_version"),
-        normalization_version=_text(root.get("normalization_version"), "normalization_version"),
-        sources=tuple(sources),
-        records=tuple(records),
-    )
-
-
-def _load_approvals(path: Path) -> tuple[DatasetApproval, ...]:
-    root = _mapping(tomllib.loads(path.read_text(encoding="utf-8")), "approval registry")
-    raw_datasets = root.get("dataset")
-    if not isinstance(raw_datasets, list):
-        raise ValueError("approval registry dataset must be a list")
-    approvals: list[DatasetApproval] = []
-    for raw in raw_datasets:
-        item = _mapping(raw, "dataset approval")
-        evidence = item.get("evidence")
-        permitted_uses = item.get("permitted_uses")
-        conditions = item.get("conditions", [])
-        if not isinstance(evidence, list) or not all(isinstance(value, str) for value in evidence):
-            raise ValueError("dataset approval evidence must be a list of strings")
-        if not isinstance(permitted_uses, list) or not all(
-            isinstance(value, str) for value in permitted_uses
-        ):
-            raise ValueError("dataset approval permitted_uses must be a list of strings")
-        if not isinstance(conditions, list) or not all(
-            isinstance(value, str) for value in conditions
-        ):
-            raise ValueError("dataset approval conditions must be a list of strings")
-        reviewed_on = item.get("reviewed_on", root.get("reviewed_on"))
-        approvals.append(
-            DatasetApproval(
-                dataset_id=_text(item.get("id"), "dataset approval id"),
-                version=_text(item.get("version"), "dataset approval version"),
-                reviewed_on=date.fromisoformat(_text(reviewed_on, "reviewed_on")),
-                evidence_uris=tuple(evidence),
-                decision=ApprovalDecision(_text(item.get("decision"), "decision")),
-                permitted_uses=frozenset(DatasetUse(value) for value in permitted_uses),
-                conditions=tuple(conditions),
-                rationale=_text(item.get("rationale"), "rationale"),
-            )
-        )
-    return tuple(approvals)
 
 
 def _repo_root(config_path: Path) -> Path:
@@ -251,8 +139,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         split=DataSplit(args.split),
         allow_locked_test=bool(args.allow_locked_test),
     )
-    manifest = _load_manifest(args.manifest.resolve())
-    approvals = _load_approvals(args.approvals.resolve())
+    manifest = load_dataset_manifest(args.manifest.resolve())
+    approvals = load_dataset_approvals(args.approvals.resolve())
     data_root = args.data_root.resolve()
     issues = preflight(manifest, config, data_root, approvals)
     if issues:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -144,7 +145,12 @@ def test_fixture_smoke_computes_metrics_without_persisting_content(tmp_path: Pat
     assert not output.with_suffix(".json.tmp").exists()
 
 
-def test_preflight_fails_closed_for_unapproved_real_execution(tmp_path: Path) -> None:
+def test_preflight_fails_closed_for_unapproved_real_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "switchsure_eval.whisper_benchmark.importlib.util.find_spec", lambda _name: None
+    )
     manifest = _manifest("0" * 64)
 
     issues = preflight(manifest, _config(backend=BenchmarkBackend.FASTER_WHISPER), tmp_path)
@@ -285,6 +291,9 @@ def test_cli_writes_a_redacted_blocked_artifact(
     config_path, manifest_path = _write_cli_inputs(tmp_path)
     output = tmp_path / "artifacts" / "blocked.json"
     monkeypatch.setattr(benchmark_cli, "_git_commit", lambda _root: "deadbeef")
+    monkeypatch.setattr(
+        "switchsure_eval.whisper_benchmark.importlib.util.find_spec", lambda _name: None
+    )
 
     exit_code = benchmark_cli.main(
         (
@@ -389,6 +398,62 @@ def test_model_snapshot_hash_and_accelerator_probe_are_deterministic(
 
     monkeypatch.setattr("switchsure_eval.whisper_benchmark.subprocess.run", fail_probe)
     assert benchmark._accelerator_name() is None
+
+
+def test_pynvml_supplies_hardware_and_process_peak_without_nvidia_smi(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mib = 1024 * 1024
+    fake_nvml = SimpleNamespace(
+        nvmlInit=lambda: None,
+        nvmlShutdown=lambda: None,
+        nvmlDeviceGetCount=lambda: 1,
+        nvmlDeviceGetHandleByIndex=lambda _index: "gpu-0",
+        nvmlDeviceGetName=lambda _handle: b"NVIDIA Test GPU",
+        nvmlSystemGetDriverVersion=lambda: b"999.1",
+        nvmlDeviceGetMemoryInfo=lambda _handle: SimpleNamespace(
+            total=24 * 1024 * mib,
+            used=3 * 1024 * mib,
+        ),
+        nvmlDeviceGetComputeRunningProcesses=lambda _handle: (
+            SimpleNamespace(pid=os.getpid(), usedGpuMemory=2048 * mib),
+        ),
+        nvmlDeviceGetGraphicsRunningProcesses=lambda _handle: (),
+    )
+    monkeypatch.setattr(benchmark, "_load_pynvml", lambda: fake_nvml)
+    monkeypatch.setattr(benchmark, "_accelerator_name", lambda: None)
+
+    hardware = benchmark.hardware_snapshot()
+    assert hardware.accelerator == "NVIDIA Test GPU"
+    assert hardware.accelerator_driver_version == "999.1"
+    assert hardware.accelerator_memory_total_mb == pytest.approx(24 * 1024)
+    assert hardware.accelerator_probe == "pynvml"
+
+    with benchmark._GpuMemoryTracker(interval_seconds=60) as tracker:
+        pass
+    assert tracker.result() == (2048.0, "nvml_sampled_process_allocation")
+
+
+def test_pynvml_peak_labels_device_used_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    mib = 1024 * 1024
+    fake_nvml = SimpleNamespace(
+        nvmlInit=lambda: None,
+        nvmlShutdown=lambda: None,
+        nvmlDeviceGetCount=lambda: 1,
+        nvmlDeviceGetHandleByIndex=lambda _index: "gpu-0",
+        nvmlDeviceGetMemoryInfo=lambda _handle: SimpleNamespace(used=1536 * mib),
+        nvmlDeviceGetComputeRunningProcesses=lambda _handle: (),
+        nvmlDeviceGetGraphicsRunningProcesses=lambda _handle: (),
+    )
+    monkeypatch.setattr(benchmark, "_load_pynvml", lambda: fake_nvml)
+
+    with benchmark._GpuMemoryTracker(interval_seconds=60) as tracker:
+        pass
+
+    assert tracker.result() == (
+        1536.0,
+        "nvml_sampled_device_used_fallback_includes_other_processes",
+    )
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), RuntimeError("decoder failed")])

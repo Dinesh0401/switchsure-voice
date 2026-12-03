@@ -39,6 +39,11 @@ from switchsure_ml.entity_lattice import (
 
 from .experiments import SpeakerMetricPair, paired_speaker_bootstrap
 from .normalization import NORMALIZATION_VERSION
+from .research_io import (
+    load_boundary_observations,
+    load_dataset_approvals,
+    load_dataset_manifest,
+)
 
 _PINNED_REVISION: Final = re.compile(
     r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|sha256:[0-9a-fA-F]{64})$"
@@ -467,6 +472,32 @@ def orchestrate_phase2(
         evaluation_split=config.evaluation_split.value,
         seeds=tuple(seed_evidence),
         issues=tuple(issues),
+    )
+
+
+def orchestrate_phase2_files(
+    manifest_path: Path,
+    approvals_path: Path,
+    observations_path: Path,
+    data_root: Path,
+    config: Phase2RunConfig,
+    *,
+    executor: Callable[[int], SeedRunOutput] | None = None,
+) -> Phase2EvidenceManifest:
+    """Load prepared real-data inputs, then apply the unchanged Phase 2 contract.
+
+    This adapter deliberately does not infer approvals, synthesize observations,
+    select a GPU, or weaken locked-test controls. With no executor it performs a
+    complete preflight and returns ``ready`` or ``blocked`` without training.
+    """
+
+    return orchestrate_phase2(
+        load_dataset_manifest(manifest_path),
+        load_dataset_approvals(approvals_path),
+        data_root,
+        config,
+        load_boundary_observations(observations_path),
+        executor=executor,
     )
 
 

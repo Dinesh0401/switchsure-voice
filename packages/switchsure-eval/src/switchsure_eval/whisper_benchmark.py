@@ -8,6 +8,7 @@ reference text, hypotheses, or entity surfaces.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -15,13 +16,16 @@ import platform
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, suppress
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from types import ModuleType
+from typing import Final, Self
 
 from switchsure_ml.asr_adapters import AsrAdapterError
 from switchsure_ml.asr_contracts import AsrEvidencePort, AsrOptions, AsrRequest, AudioSource
@@ -119,6 +123,9 @@ class HardwareSnapshot:
     python_version: str
     logical_cpu_count: int | None
     accelerator: str | None
+    accelerator_driver_version: str | None = None
+    accelerator_memory_total_mb: float | None = None
+    accelerator_probe: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +179,8 @@ class AggregateResult:
     real_time_factor: float | None
     peak_memory_mb: float | None
     peak_memory_method: str | None
+    peak_gpu_memory_mb: float | None = None
+    peak_gpu_memory_method: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,15 +287,169 @@ def _accelerator_name() -> str | None:
     return ", ".join(names) or None
 
 
+@dataclass(frozen=True, slots=True)
+class _NvmlHardware:
+    names: tuple[str, ...]
+    driver_version: str | None
+    total_memory_mb: float | None
+
+
+def _load_pynvml() -> ModuleType | None:
+    try:
+        module = importlib.import_module("pynvml")
+    except ImportError:
+        return None
+    return module
+
+
+def _as_text(value: object) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
+def _nvml_hardware() -> _NvmlHardware | None:
+    nvml = _load_pynvml()
+    if nvml is None:
+        return None
+    initialized = False
+    try:
+        nvml.nvmlInit()
+        initialized = True
+        handles = tuple(
+            nvml.nvmlDeviceGetHandleByIndex(index)
+            for index in range(nvml.nvmlDeviceGetCount())
+        )
+        if not handles:
+            return None
+        names = tuple(_as_text(nvml.nvmlDeviceGetName(handle)) for handle in handles)
+        driver = _as_text(nvml.nvmlSystemGetDriverVersion())
+        total_bytes = sum(int(nvml.nvmlDeviceGetMemoryInfo(handle).total) for handle in handles)
+        return _NvmlHardware(
+            names=names,
+            driver_version=driver,
+            total_memory_mb=total_bytes / (1024 * 1024),
+        )
+    except Exception:  # pragma: no cover - hardware/driver dependent
+        return None
+    finally:
+        if initialized:
+            with suppress(Exception):
+                nvml.nvmlShutdown()
+
+
 def hardware_snapshot() -> HardwareSnapshot:
+    nvml = _nvml_hardware()
+    smi_name = _accelerator_name()
     return HardwareSnapshot(
         operating_system=platform.platform(),
         machine=platform.machine(),
         processor=platform.processor(),
         python_version=platform.python_version(),
         logical_cpu_count=os.cpu_count(),
-        accelerator=_accelerator_name(),
+        accelerator=smi_name or (", ".join(nvml.names) if nvml else None),
+        accelerator_driver_version=nvml.driver_version if nvml else None,
+        accelerator_memory_total_mb=nvml.total_memory_mb if nvml else None,
+        accelerator_probe="nvidia-smi" if smi_name else ("pynvml" if nvml else None),
     )
+
+
+class _GpuMemoryTracker(AbstractContextManager["_GpuMemoryTracker"]):
+    """Sample this process' NVML allocation, with a labelled device-use fallback."""
+
+    def __init__(self, *, interval_seconds: float = 0.05) -> None:
+        self._interval_seconds = interval_seconds
+        self._nvml: ModuleType | None = None
+        self._handles: tuple[object, ...] = ()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._process_peak_bytes: int | None = None
+        self._device_peak_bytes: int | None = None
+
+    def __enter__(self) -> Self:
+        nvml = _load_pynvml()
+        if nvml is None:
+            return self
+        try:
+            nvml.nvmlInit()
+            handles = tuple(
+                nvml.nvmlDeviceGetHandleByIndex(index)
+                for index in range(nvml.nvmlDeviceGetCount())
+            )
+        except Exception:  # pragma: no cover - hardware/driver dependent
+            with suppress(Exception):
+                nvml.nvmlShutdown()
+            return self
+        if not handles:
+            nvml.nvmlShutdown()
+            return self
+        self._nvml = nvml
+        self._handles = handles
+        self._stop.clear()
+        self._sample()
+        self._thread = threading.Thread(target=self._sample_until_stopped, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=max(1.0, self._interval_seconds * 4))
+        self._sample()
+        if self._nvml is not None:
+            with suppress(Exception):
+                self._nvml.nvmlShutdown()
+        self._nvml = None
+        self._handles = ()
+
+    def _sample_until_stopped(self) -> None:
+        while not self._stop.wait(self._interval_seconds):
+            self._sample()
+
+    def _sample(self) -> None:
+        nvml = self._nvml
+        if nvml is None:
+            return
+        pid = os.getpid()
+        process_total = 0
+        process_seen = False
+        device_total = 0
+        for handle in self._handles:
+            with suppress(Exception):
+                device_total += int(nvml.nvmlDeviceGetMemoryInfo(handle).used)
+            device_process_bytes: list[int] = []
+            for method_name in (
+                "nvmlDeviceGetComputeRunningProcesses",
+                "nvmlDeviceGetGraphicsRunningProcesses",
+            ):
+                method = getattr(nvml, method_name, None)
+                if method is None:
+                    continue
+                try:
+                    processes = method(handle)
+                except Exception:
+                    continue
+                for process in processes:
+                    used = getattr(process, "usedGpuMemory", None)
+                    if getattr(process, "pid", None) == pid and isinstance(used, int) and used >= 0:
+                        device_process_bytes.append(used)
+            if device_process_bytes:
+                process_seen = True
+                process_total += max(device_process_bytes)
+        if device_total:
+            self._device_peak_bytes = max(self._device_peak_bytes or 0, device_total)
+        if process_seen:
+            self._process_peak_bytes = max(self._process_peak_bytes or 0, process_total)
+
+    def result(self) -> tuple[float | None, str | None]:
+        if self._process_peak_bytes is not None:
+            return self._process_peak_bytes / (1024 * 1024), "nvml_sampled_process_allocation"
+        if self._device_peak_bytes is not None:
+            return (
+                self._device_peak_bytes / (1024 * 1024),
+                "nvml_sampled_device_used_fallback_includes_other_processes",
+            )
+        return None, None
 
 
 def _peak_memory_mb() -> tuple[float | None, str | None]:
@@ -466,7 +629,10 @@ def _empty_result(record: DataRecord, key: str, outcome: RecordOutcome) -> Recor
     )
 
 
-def _aggregate(results: Sequence[RecordResult]) -> AggregateResult:
+def _aggregate(
+    results: Sequence[RecordResult],
+    gpu_peak: tuple[float | None, str | None] = (None, None),
+) -> AggregateResult:
     normalized = [item.normalized_word_edits for item in results if item.normalized_word_edits]
     surface = [item.surface_word_edits for item in results if item.surface_word_edits]
     characters = [
@@ -495,6 +661,8 @@ def _aggregate(results: Sequence[RecordResult]) -> AggregateResult:
         else None,
         peak_memory_mb=peak_memory,
         peak_memory_method=peak_method,
+        peak_gpu_memory_mb=gpu_peak[0],
+        peak_gpu_memory_method=gpu_peak[1],
     )
 
 
@@ -515,7 +683,7 @@ def blocked_artifact(
     issues: tuple[PreflightIssue, ...],
 ) -> BenchmarkArtifact:
     return BenchmarkArtifact(
-        schema_version="1.0",
+        schema_version="1.1",
         status=RunStatus.BLOCKED,
         run_id=config.run_id,
         config_hash=_config_hash(config),
@@ -553,6 +721,8 @@ def run_benchmark(
 
     manifest_hash = manifest.stable_hash()
     results: list[RecordResult] = []
+    gpu_peak_mb: float | None = None
+    gpu_peak_method: str | None = None
     for record in manifest.records:
         if record.split is not config.split:
             continue
@@ -589,7 +759,17 @@ def run_benchmark(
         )
         started = monotonic()
         try:
-            evidence = adapter.transcribe(request)
+            if config.backend is BenchmarkBackend.FASTER_WHISPER:
+                with _GpuMemoryTracker() as gpu_tracker:
+                    evidence = adapter.transcribe(request)
+                observed_peak, observed_method = gpu_tracker.result()
+                if observed_peak is not None and (
+                    gpu_peak_mb is None or observed_peak > gpu_peak_mb
+                ):
+                    gpu_peak_mb = observed_peak
+                    gpu_peak_method = observed_method
+            else:
+                evidence = adapter.transcribe(request)
         except TimeoutError:
             results.append(_empty_result(record, key, RecordOutcome.TIMEOUT))
             continue
@@ -621,7 +801,7 @@ def run_benchmark(
 
     status = RunStatus.SMOKE if config.fixture_smoke_only else RunStatus.COMPLETE
     return BenchmarkArtifact(
-        schema_version="1.0",
+        schema_version="1.1",
         status=status,
         run_id=config.run_id,
         config_hash=_config_hash(config),
@@ -637,7 +817,7 @@ def run_benchmark(
         seed=config.seed,
         hardware=hardware_snapshot(),
         preflight_issues=(),
-        aggregate=_aggregate(results),
+        aggregate=_aggregate(results, (gpu_peak_mb, gpu_peak_method)),
         records=tuple(results),
     )
 

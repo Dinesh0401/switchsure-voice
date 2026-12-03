@@ -3,9 +3,18 @@ name = "switchsure-eval"
 version = "0.1.0"
 description = "Reproducible risk-aware evaluation for SwitchSure"
 requires-python = ">=3.12,<3.15"
-dependencies = ["switchsure-ml"]
+dependencies = ["pyarrow>=18,<19", "switchsure-ml"]
+
+[project.optional-dependencies]
+asr = [
+  "av==18.0.0",
+  "faster-whisper==1.2.1",
+  "huggingface-hub==0.36.2",
+  "nvidia-ml-py==13.615.71",
+]
 
 [project.scripts]
+switchsure-indicvoices-audit = "switchsure_eval.indicvoices_cli:main"
 switchsure-publication = "switchsure_eval.publication_cli:main"
 
 [build-system]

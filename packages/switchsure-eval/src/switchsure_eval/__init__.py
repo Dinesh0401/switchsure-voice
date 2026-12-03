@@ -60,6 +60,11 @@ from .publication import (
     render_report,
     write_publication_bundle,
 )
+from .research_io import (
+    load_boundary_observations,
+    load_dataset_approvals,
+    load_dataset_manifest,
+)
 from .scientific_runs import (
     AcceleratorBackend,
     EntityEvaluationArtifact,
@@ -75,6 +80,7 @@ from .scientific_runs import (
     SeedRunOutput,
     evaluate_phase3_entities,
     orchestrate_phase2,
+    orchestrate_phase2_files,
     phase2_preflight,
 )
 from .whisper_benchmark import (
@@ -155,9 +161,13 @@ __all__ = [
     "evaluate_phase3_entities",
     "evaluate_release_gates",
     "expected_calibration_error",
+    "load_boundary_observations",
+    "load_dataset_approvals",
+    "load_dataset_manifest",
     "load_publication_evidence",
     "normalize_transcript",
     "orchestrate_phase2",
+    "orchestrate_phase2_files",
     "paired_speaker_bootstrap",
     "phase2_preflight",
     "preflight",

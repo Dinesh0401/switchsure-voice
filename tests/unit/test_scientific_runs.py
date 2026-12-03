@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -15,6 +16,7 @@ from switchsure_eval.scientific_runs import (
     SeedRunOutput,
     evaluate_phase3_entities,
     orchestrate_phase2,
+    orchestrate_phase2_files,
 )
 from switchsure_ml.boundary_uncertainty import BoundaryObservation
 from switchsure_ml.data_governance import (
@@ -161,6 +163,100 @@ def _gpu_output(seed: int) -> SeedRunOutput:
     )
 
 
+def _write_phase2_inputs(
+    root: Path,
+    manifest: DatasetManifest,
+    observations: tuple[BoundaryObservation, ...],
+) -> tuple[Path, Path, Path]:
+    manifest_path = root / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "manifest_id": manifest.manifest_id,
+                "schema_version": manifest.schema_version,
+                "normalization_version": manifest.normalization_version,
+                "sources": [
+                    {
+                        "dataset_id": source.dataset_id,
+                        "title": source.title,
+                        "version": source.version,
+                        "source_uri": source.source_uri,
+                        "provenance": source.provenance,
+                        "license_status": source.license_status.value,
+                        "consent_status": source.consent_status.value,
+                        "license_expression": source.license_expression,
+                        "consent_statement": source.consent_statement,
+                    }
+                    for source in manifest.sources
+                ],
+                "records": [
+                    {
+                        "record_id": record.record_id,
+                        "dataset_id": record.dataset_id,
+                        "audio_path": record.audio_path,
+                        "audio_sha256": record.audio_sha256,
+                        "split": record.split.value,
+                        "speaker_id": record.speaker_id,
+                        "session_id": record.session_id,
+                        "duration_ms": record.duration_ms,
+                        "languages": list(record.languages),
+                        "transcript_path": record.transcript_path,
+                        "metadata": dict(record.metadata),
+                    }
+                    for record in manifest.records
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    approvals_path = root / "approvals.toml"
+    approvals_path.write_text(
+        f'''reviewed_on = "2026-11-30"
+
+[[dataset]]
+id = "{manifest.sources[0].dataset_id}"
+version = "{manifest.sources[0].version}"
+decision = "approved"
+evidence = ["registry://review/1"]
+permitted_uses = ["code_switch_training", "code_switch_evaluation", "locked_test"]
+conditions = []
+rationale = "license, consent, and use scope verified"
+''',
+        encoding="utf-8",
+    )
+    observations_path = root / "observations.jsonl"
+    observations_path.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "example_id": item.example_id,
+                    "record_id": item.record_id,
+                    "speaker_id": item.speaker_id,
+                    "session_id": item.session_id,
+                    "split": item.split.value,
+                    "token_index": item.token_index,
+                    "language": item.language,
+                    "acoustic_band": item.acoustic_band,
+                    "token_length": item.token_length,
+                    "is_entity": item.is_entity,
+                    "monolingual_control_eligible": item.monolingual_control_eligible,
+                    "nearest_boundary_distance_tokens": item.nearest_boundary_distance_tokens,
+                    "decoder_error_evidence": item.decoder_error_evidence,
+                    "lid_entropy": item.lid_entropy,
+                    "language_transition_evidence": item.language_transition_evidence,
+                    "timestamp_gap_ms": item.timestamp_gap_ms,
+                    "hypothesis_disagreement": item.hypothesis_disagreement,
+                    "target_is_boundary": item.target_is_boundary,
+                    "target_is_error": item.target_is_error,
+                }
+            )
+            for item in observations
+        ),
+        encoding="utf-8",
+    )
+    return manifest_path, approvals_path, observations_path
+
+
 def _hypothesis(hypothesis_id: str, surfaces: tuple[str, ...]) -> EntityHypothesis:
     words = tuple(
         EntityWord(index, surface, index * 100, (index + 1) * 100)
@@ -230,6 +326,28 @@ def test_observation_hash_commits_numeric_scientific_evidence(tmp_path: Path) ->
 
     assert first.status is ScientificRunStatus.READY
     assert first.observation_hash != second.observation_hash
+
+
+def test_phase2_file_adapter_consumes_prepared_inputs_without_starting_gpu(
+    tmp_path: Path,
+) -> None:
+    manifest, _approvals, data_root = _dataset(tmp_path)
+    observations = _observations(manifest)
+    manifest_path, approvals_path, observations_path = _write_phase2_inputs(
+        tmp_path, manifest, observations
+    )
+
+    artifact = orchestrate_phase2_files(
+        manifest_path,
+        approvals_path,
+        observations_path,
+        data_root,
+        _phase2_config(),
+    )
+
+    assert artifact.status is ScientificRunStatus.READY
+    assert all(seed.status == "not_started" for seed in artifact.seeds)
+    assert artifact.dataset_manifest_hash == "sha256:" + manifest.stable_hash()
 
 
 def test_phase3_reports_multiset_entity_metrics_ci_and_no_sensitive_values(tmp_path: Path) -> None:
