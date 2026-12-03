@@ -1,6 +1,6 @@
 # Phase 1 dataset inventory and manifest template
 
-## Governance status (reviewed 2026-12-02)
+## Governance status (reviewed 2026-12-03)
 
 The machine-readable decision record is
 [`configs/data/dataset-approvals.toml`](../../configs/data/dataset-approvals.toml). Approval is scoped
