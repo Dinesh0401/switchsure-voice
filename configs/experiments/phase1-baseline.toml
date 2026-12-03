@@ -24,11 +24,12 @@ allow_synthetic_locked_test = false
 [backbone]
 adapter = "faster-whisper"
 model_id = "large-v3-turbo"
-model_revision = "UNPINNED"
-# Required for execution: an absolute or repository-relative immutable CTranslate2 snapshot.
-# local_snapshot_path = "artifacts/models/large-v3-turbo/<content-addressed-snapshot>"
-device = "auto"
-compute_type = "auto"
+model_revision = "sha256:1282821b092f9083adfdb28519965a632b6667a51dc0f1cfbd106cdf90a88ab0"
+upstream_repository = "dropbox-dash/faster-whisper-large-v3-turbo"
+upstream_revision = "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
+local_snapshot_path = "artifacts/models/large-v3-turbo/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
+device = "cuda"
+compute_type = "float16"
 beam_size = 5
 word_timestamps = true
 vad_filter = true

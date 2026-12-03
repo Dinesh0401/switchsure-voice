@@ -1,5 +1,5 @@
 schema_version = "1.0.0"
-reviewed_on = "2026-12-01"
+reviewed_on = "2026-12-02"
 policy = "An approval is exact-version and exact-use; it does not imply data access."
 
 [[dataset]]
@@ -110,22 +110,29 @@ rationale = "The paper describes real consented Tamil-English speech, but access
 [[dataset]]
 id = "ai4bharat-indicvoices-tamil"
 title = "AI4Bharat IndicVoices - Tamil"
-version = "21fd45013ce5870e52d89d38b2cb88b834e02f8e-card-review"
+version = "c96f9088f138cf89d419da7e8e643e1f05c00a87"
 decision = "conditional"
 permitted_uses = []
 license = "CC-BY-4.0"
+artifact_scope = "tamil/valid only; 2 Parquet shards; 5,276 total rows / 8.259 hours; 3,025 lexical-English eligible rows / 5.141702 hours"
+artifact_files = [
+  { path = "tamil/valid/valid-00000-of-00002.parquet", bytes = 291891872, sha256 = "33d2561d9735cb3f62cd22cbcbc48429045952091cc1b0f68e1121ed2419396b" },
+  { path = "tamil/valid/valid-00001-of-00002.parquet", bytes = 186014188, sha256 = "6f8ca2c72deba6f84023a018839c56a4cb73babf991ef9bcecff8da8394905df" },
+]
 conditions = [
-  "Obtain user-controlled Hugging Face access and pin the exact downloaded dataset revision and file hashes.",
-  "Audit the Tamil rows to quantify genuine intra-utterance Tamil-English switching; do not treat English gloss markup as acoustic code-switch evidence.",
-  "Review the collection consent and privacy documentation for the intended research, retention, and derived-artifact uses.",
-  "Verify transcript fidelity, stable speaker and session identifiers, and audio/transcript hashes on the delivered artifact.",
-  "Create speaker- and session-disjoint train, calibration, validation, and locked-test splits before use.",
+  "Complete and record a transcript-fidelity audio spot audit of the selected lexical-English rows before experiment approval.",
+  "Generate, validate, and hash non-empty speaker- and derived-session-disjoint train, calibration, validation, and locked-test manifests from the pinned eligible subset.",
+  "Exclude unsanitized transcript fields from manifests and experiments unless a separate privacy/necessity review explicitly approves them.",
+  "Download, pin, and hash every shard selected for training or evaluation; the current audit covers only tamil/valid and does not authorize use of unaudited train shards.",
 ]
 evidence = [
-  "https://huggingface.co/datasets/ai4bharat/IndicVoices/tree/21fd45013ce5870e52d89d38b2cb88b834e02f8e",
+  "https://huggingface.co/datasets/ai4bharat/IndicVoices/tree/c96f9088f138cf89d419da7e8e643e1f05c00a87/tamil",
+  "https://huggingface.co/datasets/ai4bharat/IndicVoices/blob/c96f9088f138cf89d419da7e8e643e1f05c00a87/README.md",
   "https://aclanthology.org/2024.findings-acl.639/",
+  "https://github.com/AI4Bharat/IndicVoices/blob/master/data_prep_scripts/utils_dataset_clean.py",
+  "repo://docs/data/indicvoices-tamil-validation-audit.md",
 ]
-rationale = "The official release provides natural Tamil speech, human transcripts, speaker IDs, and CC-BY-4.0 terms, making it the strongest open candidate found. It is not approved as the target until authenticated row/audio inspection proves real Tamil-English switches and completes consent, session, and hash review."
+rationale = "Authenticated access, exact-revision pinning, two validation-shard hashes, CC-BY-4.0 terms, and the paper's ethics/consent evidence are recorded. The official cleaning code distinguishes a fixed noise-tag ontology from bracketed lexical annotations, and the Tamil-script phonetic-token plus bracketed-English pattern supports acoustic English annotation. A deterministic filename-derived session key is now implemented and speaker-consistent across the audited slice. Approval remains conditional until the four-way manifest is independently reviewed and a transcript-fidelity audio spot audit passes."
 
 [[dataset]]
 id = "adamantium-tamil"

@@ -1,11 +1,14 @@
 # Phase 1 dataset inventory and manifest template
 
-## Governance status (reviewed 2026-12-01)
+## Governance status (reviewed 2026-12-02)
 
 The machine-readable decision record is
 [`configs/data/dataset-approvals.toml`](../../configs/data/dataset-approvals.toml). Approval is scoped
-to an exact version and experiment role; it never implies that access has been granted. No external
-audio was downloaded during this review.
+to an exact version and experiment role; it never implies that access has been granted. Authenticated
+access to IndicVoices has now been granted and its two pinned Tamil validation shards have been
+downloaded and audited; see the
+[artifact audit](indicvoices-tamil-validation-audit.md). The data files remain local and ignored by
+Git.
 
 Two real-speech sources are approved **only for monolingual controls**: Common Voice Scripted Speech
 27.0 Tamil and English. No natural Tamil-English source has yet cleared access, consent, annotation,
@@ -25,7 +28,7 @@ This is a governance result, not missing paperwork that may be bypassed.
 | [MUCS 2021](https://navana-tech.github.io/MUCS2021/data.html) Tamil | Previously proposed benchmark | Authoritative page/paper make Tamil monolingual; only Hindi-English and Bengali-English are code-switched | Dataset terms do not cure the language-pair mismatch | Not evaluated because target role is invalid | **Rejected as Tamil-English code-switch data** |
 | [IMDA National Speech Corpus](https://www.imda.gov.sg/-/media/imda/files/industry-development/infrastructure/technology/digital-services-lab/2018-11-22-fact-sheet-for-ai-open-source-subfinal-v3_2.pdf) conversational collection | Natural target candidate | Secondary descriptions indicate English/Tamil switching may exist | Singapore Open Data License evidence found; exact acquired part and participant terms not inspected | Requires exact package, speaker/session, transcript audit | **Conditional; blocked pending official access** |
 | [Controlled-access 2026 Tamil-English corpus](https://doi.org/10.1186/s13636-026-00477-y) | Natural target candidate | Paper describes 10 hours / 1,034 real utterances | Institutional approval and DUA required; artifact absent | Paper claims speaker-disjoint data; delivery still must be audited | **Conditional; blocked pending DUA and artifact** |
-| [AI4Bharat IndicVoices Tamil](https://huggingface.co/datasets/ai4bharat/IndicVoices/tree/21fd45013ce5870e52d89d38b2cb88b834e02f8e) | Natural target candidate | Natural Tamil audio and transcripts may retain English words, but row-level acoustic switching has not been measured | CC-BY-4.0; authenticated access and collection-consent review still required for this use | Card exposes speaker IDs; delivered session keys, hashes, and four-way disjointness remain unaudited | **Conditional; strongest open candidate, blocked pending artifact audit** |
+| [AI4Bharat IndicVoices Tamil](https://huggingface.co/datasets/ai4bharat/IndicVoices/tree/c96f9088f138cf89d419da7e8e643e1f05c00a87/tamil) | Natural target candidate | The audited validation slice has natural speech and English-bearing transcript signals, but acoustic Tamil-English switching has not been labelled or verified | CC-BY-4.0; provider access granted; the official paper records ethics review, explicit consent, commercial/non-commercial speech-technology use and privacy safeguards | 5,276 rows / 8.259 hours / 553 speakers; zero missing speaker IDs; both shard hashes pinned; no explicit session or conversation ID and no four-way split | **Conditional; artifact integrity advanced, code-switch use still blocked** |
 | [Adamantium Tamil](https://huggingface.co/datasets/emhaihsan/adamantium) | Proposed multilingual control | Tamil slice is sourced from OpenSLR SLR65; no evidence that it is natural Tamil-English switching | Mixed-source aggregate with license `other` | Speaker IDs exist only when available | **Rejected as target corpus** |
 | FLEURS and LT-EDI resources | Auxiliary candidates | Not established as natural Tamil-English switching | Exact release/consent review incomplete | Not reviewed | **Unverified; no use approved** |
 
@@ -34,12 +37,15 @@ Tamil and English controls. Synthetic switching may be used only as a separately
 ablation; it must never enter the locked real-speech test set. Public availability, a repository
 license, or a paper claim alone is insufficient for approval.
 
-The 2026-12-01 re-review found no newly eligible natural public target corpus. IndicVoices Tamil is
-the strongest open candidate found because the official card declares natural speech, transcripts,
-speaker IDs, and CC-BY-4.0 terms. It remains conditional: access is gated and the public evidence
-does not quantify genuine intra-utterance Tamil-English switches or complete the delivered
-session/hash and intended-use consent audit. Adamantium was rejected for the target role because
-its Tamil slice is OpenSLR SLR65 rather than an established natural Tamil-English corpus.
+The 2026-12-02 artifact review advanced IndicVoices Tamil beyond public-card discovery. The exact
+revision and two validation shards are pinned; the slice contains 5,276 rows (8.259 hours) from 553
+speakers with no missing speaker ID. The official paper's ethics, consent, permitted-purpose and
+privacy evidence has also been reviewed. It nevertheless remains conditional. The delivered schema
+has no explicit session/conversation ID, and neither bracketed English glosses nor Latin characters
+prove that English was spoken. Code-switch training, evaluation and locked-test use therefore remain
+blocked until acoustic annotation, session grouping, transcript-fidelity review and four-way split
+evidence pass. Adamantium was rejected for the target role because its Tamil slice is OpenSLR SLR65
+rather than an established natural Tamil-English corpus.
 
 Numo v1.0 is a useful
 new candidate for a separately reported scripted read-speech slice because its public card declares
