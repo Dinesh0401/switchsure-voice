@@ -14,7 +14,7 @@ expected_direction = "switch_region_wer > matched_non_boundary_wer"
 stopping_rule = "Stop baseline analysis after one locked-test evaluation; changes require a new experiment id and untouched test set."
 
 [data]
-manifest = "artifacts/manifests/phase1-manifest.json"
+manifest = "artifacts/manifests/indicvoices-tamil-lexical-manifest.json"
 required_splits = ["train", "calibration", "validation", "test"]
 speaker_disjoint = true
 session_disjoint = true

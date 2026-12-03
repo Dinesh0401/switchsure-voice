@@ -27,9 +27,9 @@ Run validation first; do not use the locked test split for setup:
 ```powershell
 uv run python -m switchsure_eval.whisper_benchmark_cli `
   --config configs/experiments/phase1-baseline.toml `
-  --manifest artifacts/manifests/phase1-manifest.json `
+  --manifest artifacts/manifests/indicvoices-tamil-lexical-manifest.json `
   --approvals configs/data/dataset-approvals.toml `
-  --data-root data/approved/phase1 `
+  --data-root data/processed/indicvoices-tamil-lexical `
   --output artifacts/benchmarks/phase1-validation.json `
   --split validation
 ```
