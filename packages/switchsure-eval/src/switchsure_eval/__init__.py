@@ -25,6 +25,10 @@ from .experiments import (
     paired_speaker_bootstrap,
     summarize_subgroups,
 )
+from .indicvoices import (
+    build_fidelity_review_pack,
+    write_fidelity_review_pack,
+)
 from .metrics import (
     EditCounts,
     brier_score,
@@ -158,6 +162,7 @@ __all__ = [
     "assess_publication",
     "brier_score",
     "build_bundle",
+    "build_fidelity_review_pack",
     "evaluate_phase3_entities",
     "evaluate_release_gates",
     "expected_calibration_error",
@@ -181,5 +186,6 @@ __all__ = [
     "word_error_counts",
     "word_error_rate",
     "write_artifact",
+    "write_fidelity_review_pack",
     "write_publication_bundle",
 ]

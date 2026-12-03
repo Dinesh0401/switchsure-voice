@@ -772,3 +772,139 @@ def write_indicvoices_artifact(path: Path, artifact: Mapping[str, object]) -> No
         encoding="utf-8",
     )
     temporary.replace(path)
+
+
+def build_fidelity_review_pack(
+    manifest: DatasetManifest,
+    data_root: Path,
+    *,
+    sample_size: int = 48,
+    seed: int = 20261203,
+    split: DataSplit = DataSplit.VALIDATION,
+) -> dict[str, object]:
+    """Create a deterministic, local-only human audio/reference review pack.
+
+    The pack contains relative paths and salted manifest record IDs, never transcript
+    surfaces or audio bytes. It deliberately refuses the locked test split so review
+    cannot consume the preregistered test budget.
+    """
+
+    if sample_size <= 0:
+        raise IndicVoicesAuditError("sample_size must be positive")
+    if split is DataSplit.TEST:
+        raise IndicVoicesAuditError("human review packs cannot sample the locked test split")
+    root = data_root.resolve()
+    candidates = [record for record in manifest.records if record.split is split]
+    if not candidates:
+        raise IndicVoicesAuditError(f"manifest split {split.value!r} has no records")
+
+    strata: dict[str, list[DataRecord]] = defaultdict(list)
+    for record in candidates:
+        metadata = dict(record.metadata)
+        scenario = metadata.get("scenario", "unknown")
+        language_key = "+".join(record.languages) or "unknown"
+        strata[f"{scenario}|{language_key}"].append(record)
+    for records in strata.values():
+        records.sort(key=lambda item: _stable_hash([seed, item.record_id]))
+
+    target = min(sample_size, len(candidates))
+    selected: list[DataRecord] = []
+    while len(selected) < target:
+        progressed = False
+        for key in sorted(strata):
+            records = strata[key]
+            if len(selected) >= target:
+                break
+            if records:
+                selected.append(records.pop(0))
+                progressed = True
+        if not progressed:  # pragma: no cover - defensive invariant
+            raise IndicVoicesAuditError("could not construct review sample")
+
+    def _relative_checked(path: str) -> Path:
+        candidate = (root / Path(path)).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError as error:
+            raise IndicVoicesAuditError(
+                "manifest path escapes the materialized data root"
+            ) from error
+        return candidate
+
+    items: list[dict[str, object]] = []
+    for record in sorted(selected, key=lambda item: item.record_id):
+        audio_path = _relative_checked(record.audio_path)
+        if not audio_path.is_file():
+            raise IndicVoicesAuditError(
+                f"review audio is unavailable for record {record.record_id}"
+            )
+        if _sha256_file(audio_path) != record.audio_sha256:
+            raise IndicVoicesAuditError(f"review audio hash mismatch for record {record.record_id}")
+        if record.transcript_path is None:
+            raise IndicVoicesAuditError(
+                f"review reference is unavailable for record {record.record_id}"
+            )
+        reference_path = _relative_checked(record.transcript_path)
+        if not reference_path.is_file():
+            raise IndicVoicesAuditError(
+                f"review reference is unavailable for record {record.record_id}"
+            )
+        try:
+            reference = json.loads(reference_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise IndicVoicesAuditError(
+                f"review reference is unreadable for record {record.record_id}"
+            ) from error
+        if not isinstance(reference, Mapping) or not isinstance(reference.get("transcript"), str):
+            raise IndicVoicesAuditError(
+                f"review reference has no transcript for record {record.record_id}"
+            )
+        metadata = dict(record.metadata)
+        items.append(
+            {
+                "audio_path": record.audio_path,
+                "audio_sha256": record.audio_sha256,
+                "duration_ms": record.duration_ms,
+                "languages": list(record.languages),
+                "record_id": record.record_id,
+                "reference_path": record.transcript_path,
+                "scenario": metadata.get("scenario", "unknown"),
+                "review": {
+                    "audio_usable": None,
+                    "english_acoustic_realized": None,
+                    "notes": None,
+                    "reviewer_id": None,
+                    "switch_topology": None,
+                    "transcript_faithful": None,
+                },
+            }
+        )
+    return {
+        "dataset_manifest_hash": "sha256:" + manifest.stable_hash(),
+        "generator": "switchsure_eval.indicvoices.build_fidelity_review_pack",
+        "items": items,
+        "privacy": {
+            "contains_audio_bytes": False,
+            "contains_transcripts": False,
+            "contains_unsanitized_fields": False,
+        },
+        "review_schema_version": "1.0.0",
+        "sample": {
+            "candidate_count": len(candidates),
+            "seed": seed,
+            "split": split.value,
+            "strata": sorted(strata),
+        },
+    }
+
+
+def write_fidelity_review_pack(path: Path, pack: Mapping[str, object]) -> None:
+    """Write a review pack atomically."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(pack, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)

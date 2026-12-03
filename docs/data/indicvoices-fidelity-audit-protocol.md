@@ -1,0 +1,59 @@
+# IndicVoices Tamil audio/reference fidelity protocol
+
+## Purpose
+
+This protocol is the human gate before the conditional IndicVoices artifact can be approved for
+code-switch evaluation. Bracketed text is a discovery signal only; it is never accepted as a gold
+Tamil-English boundary label without listening to the audio.
+
+The review uses only the validation split and a deterministic 48-item sample. The locked test split
+is never opened for annotation, tuning, or adjudication.
+
+## Reviewer procedure
+
+Two independent reviewers open each local `audio_path` and its paired `reference_path` from the
+generated review pack. Reviewers record only the declared categorical fields and short, non-PII
+notes:
+
+- `audio_usable`: `yes`, `no`, or `unclear` (audible speech, no material clipping/dropout);
+- `transcript_faithful`: `yes`, `no`, or `unclear` after the declared normalization;
+- `english_acoustic_realized`: `yes`, `no`, or `unclear` (English is actually spoken, not merely
+  printed as a gloss or translation);
+- `switch_topology`: `none`, `inter_sentential`, `intra_sentential`, `tag`, or `ambiguous`;
+- `notes`: a short reason without names, phone numbers, addresses, or verbatim sensitive content.
+
+The reviewer must not edit the reference, infer a missing word, or use model output as a label.
+If the recording is unintelligible or the language is genuinely ambiguous, use `unclear`.
+
+## Predeclared acceptance rule
+
+Before inspecting outcomes, the audit passes only if:
+
+1. at least 95% of items are `audio_usable=yes`;
+2. at least 90% of items are `transcript_faithful=yes` among usable items;
+3. both reviewers reach Cohen's kappa >= 0.80 on `audio_usable` and
+   `english_acoustic_realized` after adjudicating only disagreements; and
+4. no privacy, consent, or withdrawal concern is discovered.
+
+Failure keeps the dataset conditional and requires a new review or exclusion rule. Passing this
+sample does not authorize locked-test access; it only supplies evidence for a separate exact-use
+approval decision.
+
+## Reproducible pack generation
+
+With the locally materialized manifest and audio root:
+
+```powershell
+uv run switchsure-fidelity-review `
+  --manifest artifacts/manifests/indicvoices-tamil-lexical-manifest.json `
+  --data-root data/processed/indicvoices-tamil-lexical `
+  --output artifacts/review/indicvoices-validation-fidelity-pack.json `
+  --split validation `
+  --sample-size 48 `
+  --seed 20261203
+```
+
+The pack is local and ignored by Git. It contains relative paths, content hashes, salted manifest
+record IDs, and blank review fields; it contains no audio bytes, transcript surfaces, or
+unsanitized columns. Completed reviewer sheets must be stored beside it under the ignored
+`artifacts/review/` directory and hashed before governance review.

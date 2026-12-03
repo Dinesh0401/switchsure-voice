@@ -10,6 +10,7 @@ import pytest
 from switchsure_eval.indicvoices import (
     IndicVoicesAuditError,
     SplitRatios,
+    build_fidelity_review_pack,
     build_indicvoices_artifact,
     derive_session_id,
     lexical_english_annotations,
@@ -17,6 +18,7 @@ from switchsure_eval.indicvoices import (
 )
 from switchsure_eval.indicvoices_cli import main
 from switchsure_eval.research_io import load_dataset_manifest
+from switchsure_ml.dataset_manifest import DataSplit
 
 
 def _row(
@@ -237,6 +239,32 @@ def test_materialization_writes_private_references_and_canonical_manifest(
     assert "தூய உரை" not in public_json
     assert "hello" not in public_json
     assert "order" not in public_json
+
+
+def test_fidelity_review_pack_is_local_hash_checked_and_not_locked_test(tmp_path: Path) -> None:
+    shard = _write_shard(tmp_path / "source.parquet", _eligible_rows())
+    data_root = tmp_path / "materialized"
+    _, payload = materialize_indicvoices_dataset(
+        [shard],
+        dataset_revision="c96f9088f138cf89d419da7e8e643e1f05c00a87",
+        output_root=data_root,
+    )
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    manifest = load_dataset_manifest(manifest_path)
+
+    pack = build_fidelity_review_pack(manifest, data_root, sample_size=1, seed=11)
+    items = cast(list[dict[str, Any]], pack["items"])
+    assert len(items) == 1
+    assert pack["privacy"] == {
+        "contains_audio_bytes": False,
+        "contains_transcripts": False,
+        "contains_unsanitized_fields": False,
+    }
+    assert all('"transcript":' not in json.dumps(item) for item in items)
+
+    with pytest.raises(IndicVoicesAuditError, match="locked test"):
+        build_fidelity_review_pack(manifest, data_root, split=DataSplit.TEST)
 
 
 @pytest.mark.parametrize(
