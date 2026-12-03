@@ -56,7 +56,7 @@ The generated partition counts are train 2,278, calibration 306, validation 210,
 The audited slice contains 2,993 `Conversation`, 1,999 `Extempore`, and 284 `Read` rows. A
 metadata-only scan found:
 
-- 3,732 rows with at least one bracketed English annotation;
+- 3,732 rows with at least one bracketed annotation;
 - 3,025 rows with a lexical English bracket annotation (57.3347% of rows); and
 - 88 rows with Latin characters in the primary `text` field.
 
