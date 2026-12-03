@@ -375,6 +375,24 @@ def test_secure_payload_transport_returns_safe_receipts_and_requires_verified_de
         replay.close()
 
 
+def test_secure_payload_transport_consumes_only_after_verified_deletion(tmp_path: Path) -> None:
+    clock = MutableClock(NOW)
+    codec, replay = make_codec(tmp_path, clock)
+    channel = SqliteEncryptedEnvelopeChannel(
+        tmp_path / "channel.sqlite3", capacity=2, max_ciphertext_bytes=128, clock=clock
+    )
+    transport = SecurePayloadTransport(codec, channel)
+    try:
+        receipt = transport.publish(b"private request", audience="worker", ttl=timedelta(minutes=1))
+        received = transport.receive_and_acknowledge(receipt.message_id, audience="worker")
+        assert received.payload == b"private request"
+        with pytest.raises(EnvelopeNotFoundError, match="unavailable"):
+            channel.fetch(receipt.message_id)
+    finally:
+        channel.close()
+        replay.close()
+
+
 def test_aes_adapter_fails_closed_when_optional_backend_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

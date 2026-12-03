@@ -592,6 +592,21 @@ class SecurePayloadTransport:
     def receive(self, message_id: str, *, audience: str) -> ReceivedPayload:
         return self._codec.open(self._channel.fetch(message_id), audience=audience)
 
+    def receive_and_acknowledge(self, message_id: str, *, audience: str) -> ReceivedPayload:
+        """Consume a payload and return it only after verified channel deletion.
+
+        A worker should use this operation when it does not need to retain the
+        ciphertext envelope after successful authentication.  If deletion cannot
+        be verified, the payload is not returned to the caller; this prevents a
+        successful inference from being reported as cleaned up when the channel
+        still contains the envelope.  Authentication, expiry, replay, and
+        deletion failures remain typed safe errors.
+        """
+
+        received = self.receive(message_id, audience=audience)
+        self.acknowledge_deletion(received.message_id)
+        return received
+
     def acknowledge_deletion(self, message_id: str) -> DeletionAcknowledgement:
         acknowledgement = self._channel.delete(message_id)
         if not acknowledgement.verified_absent:

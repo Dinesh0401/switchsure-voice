@@ -23,6 +23,12 @@ or backend exception.
 5. Treat deletion acknowledgement as logical database deletion only. Apply separate volume,
    snapshot, WAL, and backup retention controls.
 
+The framework-neutral `SecurePayloadTransport.receive_and_acknowledge()` helper combines steps 2–4
+for the common consume-once path. It returns plaintext only after authenticated open *and* verified
+logical deletion; a deletion failure is raised as a typed safe error. Use `receive()` only when a
+worker has an explicit reason to separate processing from cleanup, and keep the envelope receipt
+out of logs and user-visible responses.
+
 ## Rotation and recovery
 
 Publish with one active key. During rotation, deploy a ring containing the new active key and the
