@@ -22,4 +22,5 @@ deploy/secrets/*
 *.mp3
 *.flac
 data/raw/
+data/processed/
 artifacts/
