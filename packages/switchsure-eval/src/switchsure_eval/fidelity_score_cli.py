@@ -6,7 +6,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from .fidelity_review import FidelityReviewError, score_fidelity_review, write_fidelity_review_score
+from .fidelity_review import (
+    FidelityReviewError,
+    FidelityReviewScore,
+    score_fidelity_review,
+    write_fidelity_review_score,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -27,15 +32,30 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        score = score_fidelity_review(
-            args.pack.resolve(),
-            args.reviewer_a.resolve(),
-            args.reviewer_b.resolve(),
-            privacy_consent_clear=args.privacy_consent_clear,
-        )
-        write_fidelity_review_score(args.output.resolve(), score)
-    except (FidelityReviewError, OSError) as error:
-        print(f"fidelity review blocked: {error}", file=sys.stderr)
+        pack = args.pack.resolve()
+        reviewer_a = args.reviewer_a.resolve()
+        reviewer_b = args.reviewer_b.resolve()
+        output = args.output.resolve()
+        if output in {
+            pack,
+            reviewer_a,
+            reviewer_b,
+            pack.with_name(f"{pack.stem}-adjudication.jsonl"),
+        }:
+            print("the score output must be distinct from the review inputs", file=sys.stderr)
+            return 2
+        try:
+            score = score_fidelity_review(
+                pack, reviewer_a, reviewer_b, privacy_consent_clear=args.privacy_consent_clear
+            )
+        except FidelityReviewError as error:
+            score = FidelityReviewScore(status="blocked", issues=error.issues)
+            print(f"fidelity review blocked: {error}", file=sys.stderr)
+        write_fidelity_review_score(output, score)
+    except (OSError, RuntimeError):
+        print("fidelity score output unavailable", file=sys.stderr)
+        return 2
+    if score.sample_size is None:
         return 2
     return 0 if score.status == "pass" else 3
 
