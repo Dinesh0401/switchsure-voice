@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-04",
+  "scope": "hosted checkout",
+  "tested_commit": "40c1d0c6b6f686daba2f0453144c3a896cef9147",
+  "fidelity_score": {
+    "audio_usable_rate": null,
+    "confirmed_switch_count": null,
+    "dataset_manifest_hash": null,
+    "disagreement_count": null,
+    "input_hashes": {},
+    "issues": [
+      "pack_missing",
+      "reviewer_a_missing",
+      "reviewer_b_missing"
+    ],
+    "kappa_audio_usable": null,
+    "kappa_english_acoustic_realized": null,
+    "privacy_consent_clear": null,
+    "sample_size": null,
+    "schema_version": "3.0.0",
+    "status": "blocked",
+    "transcript_faithful_rate_among_usable": null
+  },
+  "dataset_revision": "c96f9088f138cf89d419da7e8e643e1f05c00a87",
+  "dataset_use": "code_switch_evaluation",
+  "blocked": {
+    "dataset_approval": [
+      "provider_and_institutional_signoff_missing",
+      "registry_conditional"
+    ],
+    "boundary_labels": [
+      "independent_human_labels_and_adjudication_missing"
+    ],
+    "whisper_validation": [
+      "dataset_use_not_approved",
+      "audited_manifest_and_model_snapshot_unavailable_in_checkout",
+      "cuda_device_unavailable"
+    ],
+    "three_seed_training": [
+      "phase1_validation_evidence_missing",
+      "reviewed_acoustic_gold_missing"
+    ],
+    "deployment": [
+      "managed_environment_and_workload_identity_unverified",
+      "encrypted_gpu_inference_unverified"
+    ],
+    "manual_accessibility": [
+      "human_assistive_technology_evidence_missing"
+    ],
+    "user_study": [
+      "ethics_determination_consent_recruitment_and_locked_analysis_plan_missing"
+    ]
+  },
+  "locked_test_accessed": false
+}
