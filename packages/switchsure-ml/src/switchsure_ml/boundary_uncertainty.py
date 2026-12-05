@@ -12,6 +12,8 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from random import Random
+from types import ModuleType
 
 from .dataset_manifest import DataSplit
 
@@ -247,6 +249,7 @@ class _LogisticHead:
         learning_rate: float,
         iterations: int,
         l2: float,
+        array_module: ModuleType | None = None,
     ) -> _LogisticHead:
         if len(rows) != len(labels) or not rows:
             raise ValueError("features and labels must have equal non-zero length")
@@ -260,6 +263,23 @@ class _LogisticHead:
         positives = sum(labels)
         positive_weight = len(labels) / (2.0 * positives)
         negative_weight = len(labels) / (2.0 * (len(labels) - positives))
+
+        if array_module is not None:
+            # CuPy uses the same full-batch update as the scalar reference.
+            xp = array_module
+            features = xp.asarray(transformed, dtype=xp.float64)
+            targets = xp.asarray(labels, dtype=xp.float64)
+            scaling = xp.where(targets > 0, positive_weight, negative_weight)
+            coefficients = xp.zeros(width, dtype=xp.float64)
+            intercept = xp.zeros((), dtype=xp.float64)
+            for step in range(iterations):
+                logits = features @ coefficients + intercept
+                probabilities = xp.exp(-xp.logaddexp(0.0, -logits))
+                residuals = (probabilities - targets) * scaling
+                rate = learning_rate / math.sqrt(1.0 + step / 100.0)
+                coefficients -= rate * (features.T @ residuals / len(labels) + l2 * coefficients)
+                intercept -= rate * residuals.mean()
+            return cls(standardizer, tuple(coefficients.tolist()), float(intercept.item()))
 
         for step in range(iterations):
             gradient = [0.0] * width
@@ -346,6 +366,8 @@ class BoundaryAwareUncertaintyModel:
         iterations: int = 500,
         l2: float = 0.01,
         boundary_oof_folds: int = 5,
+        fold_seed: int | None = None,
+        array_module: ModuleType | None = None,
     ) -> BoundaryAwareUncertaintyModel:
         """Fit both heads using only explicitly labelled training examples."""
 
@@ -361,11 +383,14 @@ class BoundaryAwareUncertaintyModel:
             learning_rate=learning_rate,
             iterations=iterations,
             l2=l2,
+            array_module=array_module,
         )
         if feature_mode is BoundaryFeatureMode.BOUNDARY_AWARE:
             boundary_scores = _speaker_grouped_oof_boundary_scores(
                 observations,
                 folds=boundary_oof_folds,
+                fold_seed=fold_seed,
+                array_module=array_module,
                 learning_rate=learning_rate,
                 iterations=iterations,
                 l2=l2,
@@ -393,6 +418,7 @@ class BoundaryAwareUncertaintyModel:
             learning_rate=learning_rate,
             iterations=iterations,
             l2=l2,
+            array_module=array_module,
         )
         return cls(
             feature_mode=feature_mode,
@@ -501,6 +527,8 @@ def _speaker_grouped_oof_boundary_scores(
     observations: Sequence[BoundaryObservation],
     *,
     folds: int,
+    fold_seed: int | None,
+    array_module: ModuleType | None,
     learning_rate: float,
     iterations: int,
     l2: float,
@@ -512,6 +540,8 @@ def _speaker_grouped_oof_boundary_scores(
         raise ValueError("boundary_oof_folds must be at least two")
     if len(speakers) < folds:
         raise ValueError("boundary_oof_folds cannot exceed the number of training speakers")
+    if fold_seed is not None:
+        Random(fold_seed).shuffle(speakers)
     speaker_fold = {speaker: index % folds for index, speaker in enumerate(speakers)}
     scores: dict[str, float] = {}
     for fold in range(folds):
@@ -538,6 +568,7 @@ def _speaker_grouped_oof_boundary_scores(
             learning_rate=learning_rate,
             iterations=iterations,
             l2=l2,
+            array_module=array_module,
         )
         for observation in held_out:
             scores[observation.example_id] = _sigmoid(head.logit(_boundary_features(observation)))

@@ -328,3 +328,22 @@ def test_predict_many_preserves_order_and_metric_targets() -> None:
     )
     assert outputs[0].target_is_boundary is True
     assert outputs[1].target_is_error is True
+
+
+def test_vectorized_phase2_optimizer_matches_scalar_reference() -> None:
+    numpy = pytest.importorskip("numpy")
+    train, calibration = _training_examples(), _calibration_examples()
+    for mode in BoundaryFeatureMode:
+        reference = BoundaryAwareUncertaintyModel.fit(train, feature_mode=mode, fold_seed=17)
+        vector = BoundaryAwareUncertaintyModel.fit(
+            train, feature_mode=mode, fold_seed=17, array_module=numpy
+        )
+        reference.calibrate(calibration)
+        vector.calibrate(calibration)
+        sample = _observation(9, split=DataSplit.VALIDATION, error=True)
+        left, right = reference.predict(sample), vector.predict(sample)
+        assert right.boundary_probability == pytest.approx(left.boundary_probability, abs=1e-10)
+        assert right.raw_error_logit == pytest.approx(left.raw_error_logit, abs=1e-10)
+        assert right.calibrated_error_probability == pytest.approx(
+            left.calibrated_error_probability, abs=1e-10
+        )

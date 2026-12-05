@@ -14,8 +14,9 @@ expected_direction = "aurc_boundary_aware < aurc_baseline"
 stopping_rule = "Select model and calibration method on validation data, then stop after one locked-test comparison for this experiment ID."
 
 [data]
-manifest = "artifacts/manifests/phase2-manifest.json"
-required_splits = ["train", "calibration", "validation", "test"]
+manifest = "artifacts/manifests/indicvoices-tamil-lexical-manifest.json"
+required_splits = ["train", "calibration", "validation"]
+locked_split = "test"
 speaker_disjoint = true
 session_disjoint = true
 allow_unknown_license = false
@@ -24,9 +25,9 @@ gold_boundary_labels_required = true
 gold_word_error_labels_required = true
 
 [backbone]
-phase1_evidence_artifact = "UNPINNED"
-model_id = "UNPINNED"
-model_revision = "UNPINNED"
+phase1_evidence_artifact = "artifacts/benchmarks/phase1-validation.json"
+model_id = "large-v3-turbo"
+model_revision = "sha256:1282821b092f9083adfdb28519965a632b6667a51dc0f1cfbd106cdf90a88ab0"
 
 [boundary_head]
 family = "regularized_logistic"

@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.15"
 dependencies = ["pyarrow>=18,<19", "switchsure-ml"]
 
 [project.optional-dependencies]
+phase2-cuda = ["cupy-cuda12x==14.2.0; platform_system == 'Linux' or platform_system == 'Windows'"]
 asr = [
   "av==18.0.0",
   "faster-whisper==1.2.1",
@@ -14,6 +15,7 @@ asr = [
 ]
 
 [project.scripts]
+switchsure-phase2 = "switchsure_eval.phase2_cli:main"
 switchsure-indicvoices-audit = "switchsure_eval.indicvoices_cli:main"
 switchsure-fidelity-review = "switchsure_eval.fidelity_review_cli:main"
 switchsure-fidelity-score = "switchsure_eval.fidelity_score_cli:main"

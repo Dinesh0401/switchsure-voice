@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -37,12 +38,24 @@ from switchsure_ml.entity_lattice import (
     recognize_structured_entities,
 )
 
+from .boundary_annotation import (
+    BoundaryAnnotationSummary,
+    boundary_observation_hash,
+    validate_boundary_annotation_files,
+)
 from .experiments import SpeakerMetricPair, paired_speaker_bootstrap
 from .normalization import NORMALIZATION_VERSION
+from .phase2_metrics import Phase2SeedMetrics, TokenPrediction, paired_seed_metrics
 from .research_io import (
     load_boundary_observations,
     load_dataset_approvals,
     load_dataset_manifest,
+)
+
+REGISTERED_SEEDS: Final = (20261123, 20261124, 20261125)
+_DEVELOPMENT_SPLITS = (DataSplit.TRAIN, DataSplit.CALIBRATION, DataSplit.VALIDATION)
+PHASE1_MODEL_REVISION: Final = (
+    "sha256:1282821b092f9083adfdb28519965a632b6667a51dc0f1cfbd106cdf90a88ab0"
 )
 
 _PINNED_REVISION: Final = re.compile(
@@ -85,6 +98,7 @@ class Phase2RunConfig:
     evaluation_split: DataSplit = DataSplit.VALIDATION
     allow_locked_test: bool = False
     locked_test_ledger: Path | None = None
+    phase1_evidence_path: Path | None = None
 
     def __post_init__(self) -> None:
         required = (
@@ -95,10 +109,10 @@ class Phase2RunConfig:
         )
         if any(not value.strip() for value in required):
             raise ValueError("Phase 2 provenance fields cannot be blank")
-        if len(self.seeds) != 3 or len(set(self.seeds)) != 3:
-            raise ValueError("Phase 2 requires exactly three unique seeds")
-        if any(seed < 0 for seed in self.seeds):
-            raise ValueError("seeds must be non-negative")
+        if self.seeds != REGISTERED_SEEDS:
+            raise ValueError("Phase 2 requires the three registered seeds in order")
+        if self.evaluation_split not in (DataSplit.VALIDATION, DataSplit.TEST):
+            raise ValueError("evaluation split must be validation or separately authorized test")
         if not _SHA256.fullmatch(self.environment_lock_hash):
             raise ValueError("environment_lock_hash must be a SHA-256 digest")
         if not _SHA256.fullmatch(self.phase1_evidence_hash):
@@ -126,6 +140,7 @@ class SeedEvidence:
     accelerator_backend: str | None = None
     runtime_version: str | None = None
     device_index: int | None = None
+    metrics: Phase2SeedMetrics | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +157,7 @@ class SeedRunOutput:
     accelerator_backend: AcceleratorBackend
     runtime_version: str
     device_index: int
+    predictions: tuple[TokenPrediction, ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
         if not self.evidence_bytes:
@@ -152,6 +168,16 @@ class SeedRunOutput:
             raise ValueError("accelerator_backend must be cuda or rocm")
         if self.device_index < 0:
             raise ValueError("device_index cannot be negative")
+
+
+@dataclass(frozen=True, slots=True)
+class SeedPartitions:
+    train: tuple[BoundaryObservation, ...]
+    calibration: tuple[BoundaryObservation, ...]
+    predict: tuple[BoundaryObservation, ...]
+
+
+type SeedExecutor = Callable[[int, SeedPartitions], SeedRunOutput]
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +198,7 @@ class Phase2EvidenceManifest:
     evaluation_split: str
     seeds: tuple[SeedEvidence, ...]
     issues: tuple[ScientificIssue, ...]
+    boundary_review_hash: str | None = None
     privacy_notice: str = (
         "No audio path, transcript, hypothesis surface, or entity value is stored."
     )
@@ -222,12 +249,17 @@ def _data_issues(
     manifest: DatasetManifest,
     approvals: tuple[DatasetApproval, ...],
     data_root: Path,
+    *,
+    splits: Sequence[DataSplit] = tuple(DataSplit),
+    verify_files: bool = True,
 ) -> list[ScientificIssue]:
     issues: list[ScientificIssue] = []
     try:
         manifest.validate(require_governance_approval=True)
     except ManifestValidationError as error:
-        issues.extend(ScientificIssue(item.code, item.message) for item in error.issues)
+        issues.extend(
+            ScientificIssue(item.code, "manifest validation failed") for item in error.issues
+        )
 
     if manifest.normalization_version != NORMALIZATION_VERSION:
         issues.append(
@@ -238,7 +270,7 @@ def _data_issues(
         )
     records_by_split = {
         split: tuple(record for record in manifest.records if record.split is split)
-        for split in DataSplit
+        for split in splits
     }
     for split, records in records_by_split.items():
         if not records:
@@ -246,7 +278,8 @@ def _data_issues(
 
     sources = {source.dataset_id: source for source in manifest.sources}
     checked: set[tuple[str, str, DatasetUse]] = set()
-    for record in manifest.records:
+    records_in_scope = [record for record in manifest.records if record.split in splits]
+    for record in records_in_scope:
         source = sources.get(record.dataset_id)
         if source is None:
             continue
@@ -269,6 +302,9 @@ def _data_issues(
                 )
             checked.add(key)
 
+    if issues or not verify_files:
+        return _deduplicate_issues(issues)
+    for record in records_in_scope:
         audio = data_root / record.audio_path
         if not audio.is_file():
             issues.append(ScientificIssue("missing_audio", "one or more audio files are absent"))
@@ -298,32 +334,82 @@ def _deduplicate_issues(issues: Sequence[ScientificIssue]) -> list[ScientificIss
     return [unique[key] for key in sorted(unique)]
 
 
-def _observation_digest(observations: Sequence[BoundaryObservation]) -> str:
-    rows = [
-        {
-            "acoustic_band": item.acoustic_band,
-            "example_id": item.example_id,
-            "is_entity": item.is_entity,
-            "language": item.language,
-            "record_id": item.record_id,
-            "session_id": item.session_id,
-            "speaker_id": item.speaker_id,
-            "split": item.split.value,
-            "target_is_boundary": item.target_is_boundary,
-            "target_is_error": item.target_is_error,
-            "token_index": item.token_index,
-            "token_length": item.token_length,
-            "monolingual_control_eligible": item.monolingual_control_eligible,
-            "nearest_boundary_distance_tokens": item.nearest_boundary_distance_tokens,
-            "decoder_error_evidence": item.decoder_error_evidence,
-            "lid_entropy": item.lid_entropy,
-            "language_transition_evidence": item.language_transition_evidence,
-            "timestamp_gap_ms": item.timestamp_gap_ms,
-            "hypothesis_disagreement": item.hypothesis_disagreement,
-        }
-        for item in sorted(observations, key=lambda row: row.example_id)
-    ]
-    return _sha256_json(rows)
+def _phase1_issue(manifest: DatasetManifest, config: Phase2RunConfig) -> ScientificIssue | None:
+    if config.phase1_evidence_path is None:
+        return ScientificIssue(
+            "missing_phase1_artifact", "registered validation evidence is required"
+        )
+    try:
+        content = config.phase1_evidence_path.read_bytes()
+    except OSError:
+        return ScientificIssue(
+            "missing_phase1_artifact", "registered validation evidence is unavailable"
+        )
+    if hashlib.sha256(content).hexdigest() != config.phase1_evidence_hash.removeprefix("sha256:"):
+        return ScientificIssue(
+            "phase1_hash_mismatch", "validation artifact bytes differ from the pin"
+        )
+    try:
+        artifact = json.loads(content)
+    except (UnicodeError, ValueError):
+        artifact = None
+    manifest_hash = manifest.stable_hash()
+    expected_keys = {
+        hashlib.sha256(f"{manifest_hash}:{row.record_id}".encode()).hexdigest()
+        for row in manifest.records
+        if row.split is DataSplit.VALIDATION
+    }
+    required = {
+        "status": "complete",
+        "backend": "faster-whisper",
+        "device": "cuda",
+        "split": "validation",
+        "run_id": "phase1-tamil-english-zero-shot",
+        "seed": REGISTERED_SEEDS[0],
+        "dataset_manifest_hash": "sha256:" + manifest_hash,
+        "split_hash": "sha256:" + manifest.split_hash(DataSplit.VALIDATION),
+        "normalization_version": NORMALIZATION_VERSION,
+        "model_id": "large-v3-turbo",
+        "model_revision": PHASE1_MODEL_REVISION,
+        "preflight_issues": [],
+    }
+    if (
+        not isinstance(artifact, dict)
+        or any(artifact.get(key) != value for key, value in required.items())
+        or config.model_revision != PHASE1_MODEL_REVISION
+        or config.model_id != "large-v3-turbo"
+    ):
+        return ScientificIssue(
+            "invalid_phase1_artifact", "registered GPU validation provenance mismatched"
+        )
+    aggregate, hardware, records = (
+        artifact.get("aggregate"),
+        artifact.get("hardware"),
+        artifact.get("records"),
+    )
+    if (
+        not isinstance(aggregate, dict)
+        or not isinstance(hardware, dict)
+        or not hardware.get("accelerator")
+        or not artifact.get("backend_version")
+        or not isinstance(records, list)
+        or not all(isinstance(row, dict) for row in records)
+        or len(records) != len(expected_keys)
+        or aggregate.get("record_count") != len(records)
+        or {row.get("record_key") for row in records if isinstance(row.get("record_key"), str)}
+        != expected_keys
+        or not any(row.get("outcome") == "success" for row in records)
+        or not all(
+            type(aggregate.get(key)) in (float, int)
+            and math.isfinite(aggregate[key])
+            and aggregate[key] >= 0
+            for key in ("normalized_wer", "normalized_cer")
+        )
+    ):
+        return ScientificIssue(
+            "invalid_phase1_results", "complete measured validation evidence is required"
+        )
+    return None
 
 
 def phase2_preflight(
@@ -332,8 +418,55 @@ def phase2_preflight(
     data_root: Path,
     config: Phase2RunConfig,
     observations: Sequence[BoundaryObservation],
+    *,
+    boundary_review: BoundaryAnnotationSummary | None = None,
 ) -> tuple[ScientificIssue, ...]:
-    issues = _data_issues(manifest, approvals, data_root)
+    splits = tuple(DataSplit) if config.evaluation_split is DataSplit.TEST else _DEVELOPMENT_SPLITS
+    issues = _data_issues(manifest, approvals, data_root, splits=splits, verify_files=False)
+    phase1_issue = _phase1_issue(manifest, config)
+    if phase1_issue is not None:
+        issues.append(phase1_issue)
+    if any(item.split not in splits for item in observations):
+        issues.append(
+            ScientificIssue(
+                "locked_test_observations_forbidden", "supply development observations only"
+            )
+        )
+        return tuple(_deduplicate_issues(issues))
+    if (
+        boundary_review is None
+        or boundary_review.status != "ready"
+        or boundary_review.review is None
+        or boundary_review.issues
+        or boundary_review.dataset_manifest_hash != "sha256:" + manifest.stable_hash()
+        or set(boundary_review.required_splits) != {split.value for split in splits}
+        or boundary_review.observation_hash != boundary_observation_hash(observations)
+    ):
+        issues.append(
+            ScientificIssue(
+                "unverified_boundary_review", "exact adjudicated review evidence is required"
+            )
+        )
+    if {item.record_id for item in observations} != {
+        item.record_id for item in manifest.records if item.split in splits
+    }:
+        issues.append(
+            ScientificIssue(
+                "incomplete_record_coverage", "each in-scope record needs gold evidence"
+            )
+        )
+    if len({item.speaker_id for item in observations if item.split is config.evaluation_split}) < 2:
+        issues.append(
+            ScientificIssue(
+                "insufficient_evaluation_speakers", "paired bootstrap requires two speakers"
+            )
+        )
+    if len({item.speaker_id for item in observations if item.split is DataSplit.TRAIN}) < 5:
+        issues.append(
+            ScientificIssue(
+                "insufficient_training_speakers", "registered OOF training requires five speakers"
+            )
+        )
     records = {record.record_id: record for record in manifest.records}
     if not observations:
         issues.append(ScientificIssue("missing_observations", "token evidence is unavailable"))
@@ -361,7 +494,7 @@ def phase2_preflight(
                 ScientificIssue("missing_gold_label", "boundary and word-error labels are required")
             )
     observed_splits = {item.split for item in observations}
-    missing = [split.value for split in DataSplit if split not in observed_splits]
+    missing = [split.value for split in splits if split not in observed_splits]
     if missing:
         issues.append(
             ScientificIssue(
@@ -379,6 +512,8 @@ def phase2_preflight(
                 "the one-use locked-test ledger already exists",
             )
         )
+    if not issues:
+        issues.extend(_data_issues(manifest, approvals, data_root, splits=splits))
     return tuple(_deduplicate_issues(issues))
 
 
@@ -389,11 +524,14 @@ def orchestrate_phase2(
     config: Phase2RunConfig,
     observations: Sequence[BoundaryObservation],
     *,
-    executor: Callable[[int], SeedRunOutput] | None = None,
+    executor: SeedExecutor | None = None,
+    boundary_review: BoundaryAnnotationSummary | None = None,
 ) -> Phase2EvidenceManifest:
     """Preflight, then optionally run exactly three seeds and hash their outputs."""
 
-    issues = phase2_preflight(manifest, approvals, data_root, config, observations)
+    issues = phase2_preflight(
+        manifest, approvals, data_root, config, observations, boundary_review=boundary_review
+    )
     config_hash = _phase2_config_hash(config)
     seed_evidence: list[SeedEvidence] = []
     if issues:
@@ -423,9 +561,24 @@ def orchestrate_phase2(
                 status = ScientificRunStatus.BLOCKED
                 seed_evidence = [SeedEvidence(seed, "blocked") for seed in config.seeds]
         if not seed_evidence:
+            gold = tuple(item for item in observations if item.split is config.evaluation_split)
+            partitions = SeedPartitions(
+                tuple(item for item in observations if item.split is DataSplit.TRAIN),
+                tuple(item for item in observations if item.split is DataSplit.CALIBRATION),
+                tuple(
+                    replace(
+                        item,
+                        target_is_boundary=None,
+                        target_is_error=None,
+                        nearest_boundary_distance_tokens=0,
+                        monolingual_control_eligible=False,
+                    )
+                    for item in gold
+                ),
+            )
             for seed in config.seeds:
                 try:
-                    output = executor(seed)
+                    output = executor(seed, partitions)
                     if not isinstance(output, SeedRunOutput):
                         raise TypeError("executor must return SeedRunOutput")
                     if output.accelerator_backend is not config.accelerator_backend:
@@ -441,6 +594,7 @@ def orchestrate_phase2(
                             accelerator_backend=output.accelerator_backend.value,
                             runtime_version=output.runtime_version,
                             device_index=output.device_index,
+                            metrics=paired_seed_metrics(gold, output.predictions, seed=seed),
                         )
                     )
                 except Exception as error:  # outcome must remain visible in evidence
@@ -454,7 +608,7 @@ def orchestrate_phase2(
             )
 
     return Phase2EvidenceManifest(
-        schema_version="1.0",
+        schema_version="2.0",
         status=status,
         experiment_id=config.experiment_id,
         config_hash=config_hash,
@@ -462,7 +616,12 @@ def orchestrate_phase2(
         split_hashes=tuple(
             (split.value, "sha256:" + manifest.split_hash(split)) for split in DataSplit
         ),
-        observation_hash=_observation_digest(observations) if observations else None,
+        observation_hash=boundary_observation_hash(observations)
+        if observations and not issues
+        else None,
+        boundary_review_hash=_sha256_json(asdict(boundary_review))
+        if boundary_review is not None
+        else None,
         normalization_version=NORMALIZATION_VERSION,
         git_commit=config.git_commit,
         environment_lock_hash=config.environment_lock_hash,
@@ -482,7 +641,11 @@ def orchestrate_phase2_files(
     data_root: Path,
     config: Phase2RunConfig,
     *,
-    executor: Callable[[int], SeedRunOutput] | None = None,
+    executor: SeedExecutor | None = None,
+    reviewer_a_path: Path | None = None,
+    reviewer_b_path: Path | None = None,
+    adjudication_path: Path | None = None,
+    agreement_sample_path: Path | None = None,
 ) -> Phase2EvidenceManifest:
     """Load prepared real-data inputs, then apply the unchanged Phase 2 contract.
 
@@ -491,6 +654,15 @@ def orchestrate_phase2_files(
     complete preflight and returns ``ready`` or ``blocked`` without training.
     """
 
+    review = validate_boundary_annotation_files(
+        manifest_path,
+        observations_path,
+        reviewer_a_path=reviewer_a_path,
+        reviewer_b_path=reviewer_b_path,
+        adjudication_path=adjudication_path,
+        agreement_sample_path=agreement_sample_path,
+        allow_locked_test=config.evaluation_split is DataSplit.TEST,
+    )
     return orchestrate_phase2(
         load_dataset_manifest(manifest_path),
         load_dataset_approvals(approvals_path),
@@ -498,6 +670,7 @@ def orchestrate_phase2_files(
         config,
         load_boundary_observations(observations_path),
         executor=executor,
+        boundary_review=review,
     )
 
 

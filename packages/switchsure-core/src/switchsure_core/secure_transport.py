@@ -156,8 +156,8 @@ class Aes256GcmCipher:
 
     def __init__(self) -> None:
         try:
-            from cryptography.exceptions import InvalidTag  # type: ignore[import-not-found]
-            from cryptography.hazmat.primitives.ciphers.aead import (  # type: ignore[import-not-found]
+            from cryptography.exceptions import InvalidTag
+            from cryptography.hazmat.primitives.ciphers.aead import (
                 AESGCM,
             )
         except ImportError as exc:
