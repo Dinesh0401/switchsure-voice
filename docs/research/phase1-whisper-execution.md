@@ -2,13 +2,10 @@
 
 ## Current evidence status
 
-No registered Tamil-English Whisper score has been produced in this workspace yet. The execution
-stack is now ready: the pinned faster-whisper large-v3-turbo snapshot is available locally at
-`artifacts/models/large-v3-turbo/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` with content hash
-`sha256:1282821b092f9083adfdb28519965a632b6667a51dc0f1cfbd106cdf90a88ab0`, and the environment
-has a CUDA-capable NVIDIA GeForce RTX 4050 Laptop GPU (6,141 MiB) with NVML telemetry. A one-file
-CUDA load/inference smoke test passed, but it is interface evidence only and must never be
-reported as model quality.
+The registered Tamil–English baseline is pending. A previous workstation smoke test loaded
+the pinned model on an RTX 4050 Laptop GPU. Each benchmark host must supply the audited manifest,
+approved audio, local snapshot and its own GPU evidence. The Phase 1 config pins the snapshot
+tree digest to `sha256:1282821b092f9083adfdb28519965a632b6667a51dc0f1cfbd106cdf90a88ab0`.
 
 The real run remains blocked by the exact dataset-use gate: the IndicVoices artifact is conditional
 until transcript/audio fidelity and acoustic switch annotation review are completed. The runner
@@ -34,10 +31,21 @@ uv run python -m switchsure_eval.whisper_benchmark_cli `
   --split validation
 ```
 
-The JSON artifact captures the git commit, environment-lock hash, dataset/split hashes, model ID
-and revision, decoding configuration hash, hardware, backend version, failures, normalized and
-surface WER, normalized CER, p50/p95/cold-start latency, real-time factor, and peak process memory
-when the operating system exposes it.
+Schema 1.2 includes the evaluated split and the loaded CTranslate2 device. A validation report
+links its manifest, split, decoding configuration, environment lock, model revision and Git commit.
+An absent manifest or approval registry produces a blocked JSON report with no predictions.
+
+The corpus summary includes normalized and surface WER/CER, outcome counts, p50/p95 latency,
+the first decoder-call latency, real-time factor, and sampled peak VRAM with its measurement
+method. Timeouts and decoder failures count as empty predictions when a verified reference exists.
+The report preserves their elapsed times. Missing or corrupt scoring inputs block a quality result.
+
+Normalized WER and CER use corpus edit totals divided by reference length. The registered
+95% percentile intervals resample speakers with replacement 10,000 times using the configured seed,
+retaining each speaker's utterances together. Fewer than two speakers yields a null interval.
+The public scenario table covers the audited `Conversation`, `Extempore` and `Read` categories.
+A cell with fewer than the registered 20 scorable speakers is null. Token language, switch-region,
+entity and calibration results require reviewed alignments and labels.
 
 ## Privacy behavior
 
@@ -59,6 +67,5 @@ without persisting exception text.
    and authorize the one preregistered
    locked-test access. Do not use test results to choose decoding or normalization settings.
 
-The runner currently reports corpus-level recognition and systems metrics. Switch-region, entity,
-subgroup, uncertainty, and confidence-interval reports require the approved alignment/entity
-annotations declared in the evaluation contract; absent annotations remain explicitly unevaluable.
+For Phase 2, pin the SHA-256 digest of the complete validation JSON bytes after the authorized
+benchmark. A fixture, blocked report, or absent human label cannot satisfy a scientific gate.

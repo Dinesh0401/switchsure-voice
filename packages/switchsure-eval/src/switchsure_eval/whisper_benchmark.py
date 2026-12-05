@@ -13,17 +13,19 @@ import importlib.util
 import json
 import os
 import platform
+import random
 import shutil
 import subprocess
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import ModuleType
 from typing import Final, Self
 
@@ -46,6 +48,7 @@ from .metrics import EditCounts, word_error_counts
 from .normalization import NORMALIZATION_VERSION, normalize_transcript
 
 _SHA256_PREFIX: Final = "sha256:"
+_SCENARIOS: Final = ("Conversation", "Extempore", "Read")
 
 
 class BenchmarkBackend(StrEnum):
@@ -67,6 +70,7 @@ class RecordOutcome(StrEnum):
     INVALID_REFERENCE = "invalid_reference"
     TIMEOUT = "timeout"
     DECODER_FAILURE = "decoder_failure"
+    BACKEND_PROVENANCE_MISMATCH = "backend_provenance_mismatch"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +92,9 @@ class BenchmarkConfig:
     allow_locked_test: bool = False
     fixture_smoke_only: bool = False
     local_model_snapshot: Path | None = None
+    bootstrap_resamples: int = 10_000
+    confidence_level: float = 0.95
+    minimum_reportable_subgroup: int = 20
 
     def __post_init__(self) -> None:
         required = (
@@ -103,6 +110,10 @@ class BenchmarkConfig:
             raise ValueError("benchmark provenance fields cannot be blank")
         if self.beam_size < 1:
             raise ValueError("beam_size must be positive")
+        if self.bootstrap_resamples < 100 or not 0.0 < self.confidence_level < 1.0:
+            raise ValueError("invalid speaker bootstrap configuration")
+        if self.minimum_reportable_subgroup < 2:
+            raise ValueError("subgroup reporting requires at least two speakers")
         if self.backend is BenchmarkBackend.FIXTURE and not self.fixture_smoke_only:
             raise ValueError("fixture backend must be explicitly marked smoke-only")
         if self.split is DataSplit.TEST and not self.allow_locked_test:
@@ -163,7 +174,20 @@ class RecordResult:
     normalized_word_edits: PrivateEditSummary | None = None
     surface_word_edits: PrivateEditSummary | None = None
     normalized_character_edits: PrivateEditSummary | None = None
+    surface_character_edits: PrivateEditSummary | None = None
     failure_code: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RecognitionSummary:
+    speaker_count: int
+    scored_record_count: int
+    reference_words: int
+    reference_characters: int
+    normalized_wer: float | None
+    normalized_cer: float | None
+    wer_interval: tuple[float, float] | None
+    cer_interval: tuple[float, float] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +197,13 @@ class AggregateResult:
     normalized_wer: float | None
     surface_wer: float | None
     normalized_cer: float | None
+    surface_cer: float | None
+    recognition: RecognitionSummary
+    scenario_subgroups: dict[str, RecognitionSummary | None]
+    bootstrap_resamples: int
+    confidence_level: float
+    minimum_reportable_subgroup: int
+    metric_limitations: tuple[str, ...]
     latency_p50_ms: float | None
     latency_p95_ms: float | None
     cold_start_ms: float | None
@@ -191,8 +222,10 @@ class BenchmarkArtifact:
     config_hash: str
     git_commit: str
     environment_lock_hash: str
-    dataset_manifest_hash: str
-    split_hash: str
+    dataset_manifest_hash: str | None
+    split_hash: str | None
+    split: str
+    device: str | None
     normalization_version: str
     backend: str
     backend_version: str | None
@@ -253,6 +286,9 @@ def _config_hash(config: BenchmarkConfig) -> str:
         "split": config.split.value,
         "vad_filter": config.vad_filter,
         "word_timestamps": config.word_timestamps,
+        "bootstrap_resamples": config.bootstrap_resamples,
+        "confidence_level": config.confidence_level,
+        "minimum_reportable_subgroup": config.minimum_reportable_subgroup,
     }
     encoded = json.dumps(public, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return _SHA256_PREFIX + _digest_bytes(encoded)
@@ -429,7 +465,11 @@ class _GpuMemoryTracker(AbstractContextManager["_GpuMemoryTracker"]):
                     continue
                 for process in processes:
                     used = getattr(process, "usedGpuMemory", None)
-                    if getattr(process, "pid", None) == pid and isinstance(used, int) and used >= 0:
+                    if (
+                        getattr(process, "pid", None) == pid
+                        and isinstance(used, int)
+                        and 0 <= used < 2**63
+                    ):
                         device_process_bytes.append(used)
             if device_process_bytes:
                 process_seen = True
@@ -495,7 +535,10 @@ def preflight(
     try:
         manifest.validate(require_governance_approval=True)
     except ManifestValidationError as error:
-        issues.extend(PreflightIssue(item.code, item.message) for item in error.issues)
+        issues.extend(
+            PreflightIssue(code, "manifest validation failed")
+            for code in sorted({item.code for item in error.issues})
+        )
 
     if manifest.normalization_version != NORMALIZATION_VERSION:
         issues.append(
@@ -514,6 +557,22 @@ def preflight(
     if config.backend is BenchmarkBackend.FASTER_WHISPER:
         sources = {source.dataset_id: source for source in manifest.sources}
         selected_source_ids = sorted({record.dataset_id for record in selected})
+        if config.run_id == "phase1-tamil-english-zero-shot":
+            indicvoices = sources.get("ai4bharat-indicvoices-tamil")
+            if (
+                selected_source_ids != ["ai4bharat-indicvoices-tamil"]
+                or indicvoices is None
+                or indicvoices.version != "c96f9088f138cf89d419da7e8e643e1f05c00a87"
+            ):
+                issues.append(
+                    PreflightIssue("registered_source_mismatch", "expected audited Tamil snapshot")
+                )
+            if config.device != "cuda" or config.model_id != "large-v3-turbo":
+                issues.append(
+                    PreflightIssue(
+                        "registered_backbone_mismatch", "expected large-v3-turbo on CUDA"
+                    )
+                )
         required_uses = [DatasetUse.CODE_SWITCH_EVALUATION]
         if config.split is DataSplit.TEST:
             required_uses.append(DatasetUse.LOCKED_TEST)
@@ -583,6 +642,8 @@ def preflight(
                 )
             )
 
+    if config.split is DataSplit.TEST and issues:
+        return tuple(issues)
     for record in selected:
         audio_path = data_root / Path(record.audio_path)
         if not audio_path.is_file():
@@ -627,14 +688,82 @@ def _empty_result(record: DataRecord, key: str, outcome: RecordOutcome) -> Recor
     )
 
 
+def _recognition_summary(
+    rows: Sequence[tuple[DataRecord, RecordResult]],
+    config: BenchmarkConfig,
+    *,
+    minimum_speakers: int = 0,
+) -> RecognitionSummary | None:
+    by_speaker: dict[str, list[int]] = {}
+    scored = 0
+    for record, result in rows:
+        words = result.normalized_word_edits
+        chars = result.normalized_character_edits
+        if (
+            words is None
+            or chars is None
+            or not words.reference_length
+            or not chars.reference_length
+        ):
+            continue
+        totals = by_speaker.setdefault(record.speaker_id, [0, 0, 0, 0])
+        totals[0] += words.errors
+        totals[1] += words.reference_length
+        totals[2] += chars.errors
+        totals[3] += chars.reference_length
+        scored += 1
+    if len(by_speaker) < minimum_speakers:
+        return None
+    clusters = [by_speaker[key] for key in sorted(by_speaker)]
+    word_errors, words_total, char_errors, chars_total = (
+        sum(row[i] for row in clusters) for i in range(4)
+    )
+    wer_interval = cer_interval = None
+    if len(clusters) >= 2:
+        rng = random.Random(config.seed)
+        wers, cers = [], []
+        for _ in range(config.bootstrap_resamples):
+            sample = rng.choices(clusters, k=len(clusters))
+            words_err, words_n, chars_err, chars_n = map(sum, zip(*sample, strict=True))
+            wers.append(words_err / words_n)
+            cers.append(chars_err / chars_n)
+        tail = (1 - config.confidence_level) / 2
+
+        def bounds(draws: list[float]) -> tuple[float, float]:
+            lo, hi = _percentile(draws, tail), _percentile(draws, 1 - tail)
+            assert lo is not None and hi is not None
+            return lo, hi
+
+        wer_interval, cer_interval = bounds(wers), bounds(cers)
+    return RecognitionSummary(
+        speaker_count=len(clusters),
+        scored_record_count=scored,
+        reference_words=words_total,
+        reference_characters=chars_total,
+        normalized_wer=word_errors / words_total if words_total else None,
+        normalized_cer=char_errors / chars_total if chars_total else None,
+        wer_interval=wer_interval,
+        cer_interval=cer_interval,
+    )
+
+
 def _aggregate(
+    selected: Sequence[DataRecord],
     results: Sequence[RecordResult],
+    config: BenchmarkConfig,
     gpu_peak: tuple[float | None, str | None] = (None, None),
 ) -> AggregateResult:
-    normalized = [item.normalized_word_edits for item in results if item.normalized_word_edits]
+    rows = list(zip(selected, results, strict=True))
+    recognition = _recognition_summary(rows, config)
+    assert recognition is not None
+    by_scenario: dict[str, list[tuple[DataRecord, RecordResult]]] = defaultdict(list)
+    for record, result in rows:
+        scenario = dict(record.metadata).get("scenario")
+        if scenario in _SCENARIOS:
+            by_scenario[scenario].append((record, result))
     surface = [item.surface_word_edits for item in results if item.surface_word_edits]
-    characters = [
-        item.normalized_character_edits for item in results if item.normalized_character_edits
+    surface_chars = [
+        item.surface_character_edits for item in results if item.surface_character_edits
     ]
 
     def error_rate(items: Sequence[PrivateEditSummary]) -> float | None:
@@ -648,9 +777,24 @@ def _aggregate(
     return AggregateResult(
         record_count=len(results),
         outcome_counts=tuple(sorted(counts.items())),
-        normalized_wer=error_rate(normalized),
+        normalized_wer=recognition.normalized_wer,
         surface_wer=error_rate(surface),
-        normalized_cer=error_rate(characters),
+        normalized_cer=recognition.normalized_cer,
+        surface_cer=error_rate(surface_chars),
+        recognition=recognition,
+        scenario_subgroups={
+            scenario: _recognition_summary(
+                by_scenario[scenario], config, minimum_speakers=config.minimum_reportable_subgroup
+            )
+            for scenario in _SCENARIOS
+        },
+        bootstrap_resamples=config.bootstrap_resamples,
+        confidence_level=config.confidence_level,
+        minimum_reportable_subgroup=config.minimum_reportable_subgroup,
+        metric_limitations=(
+            "switch_region_and_per_language_wer_require_gold_token_alignments",
+            "entity_and_calibration_metrics_require_gold_annotations",
+        ),
         latency_p50_ms=_percentile(latencies, 0.5),
         latency_p95_ms=_percentile(latencies, 0.95),
         cold_start_ms=latencies[0] if latencies else None,
@@ -676,19 +820,21 @@ def _backend_version(backend: BenchmarkBackend) -> str | None:
 
 
 def blocked_artifact(
-    manifest: DatasetManifest,
+    manifest: DatasetManifest | None,
     config: BenchmarkConfig,
     issues: tuple[PreflightIssue, ...],
 ) -> BenchmarkArtifact:
     return BenchmarkArtifact(
-        schema_version="1.1",
+        schema_version="1.2",
         status=RunStatus.BLOCKED,
         run_id=config.run_id,
         config_hash=_config_hash(config),
         git_commit=config.git_commit,
         environment_lock_hash=config.environment_lock_hash,
-        dataset_manifest_hash=_SHA256_PREFIX + manifest.stable_hash(),
-        split_hash=_SHA256_PREFIX + manifest.split_hash(config.split),
+        dataset_manifest_hash=_SHA256_PREFIX + manifest.stable_hash() if manifest else None,
+        split_hash=_SHA256_PREFIX + manifest.split_hash(config.split) if manifest else None,
+        split=config.split.value,
+        device=None,
         normalization_version=NORMALIZATION_VERSION,
         backend=config.backend.value,
         backend_version=_backend_version(config.backend),
@@ -710,20 +856,26 @@ def run_benchmark(
     *,
     approvals: tuple[DatasetApproval, ...] = (),
     monotonic: Callable[[], float] = time.perf_counter,
+    runtime_device: Callable[[], str | None] | None = None,
 ) -> BenchmarkArtifact:
     """Run a validated split and return a content-redacted research artifact."""
 
     issues = preflight(manifest, config, data_root, approvals)
     if issues:
         return blocked_artifact(manifest, config, issues)
+    if config.backend is BenchmarkBackend.FASTER_WHISPER and runtime_device is None:
+        return blocked_artifact(
+            manifest,
+            config,
+            (PreflightIssue("runtime_device_unverified", "loaded backend device is required"),),
+        )
 
     manifest_hash = manifest.stable_hash()
     results: list[RecordResult] = []
     gpu_peak_mb: float | None = None
     gpu_peak_method: str | None = None
-    for record in manifest.records:
-        if record.split is not config.split:
-            continue
+    selected = tuple(record for record in manifest.records if record.split is config.split)
+    for record in selected:
         key = _record_key(manifest_hash, record.record_id)
         audio_path = (data_root / record.audio_path).resolve()
         reference_path = (
@@ -743,6 +895,10 @@ def run_benchmark(
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             results.append(_empty_result(record, key, RecordOutcome.INVALID_REFERENCE))
             continue
+        normalized_reference = normalize_transcript(reference)
+        if not normalized_reference.tokens:
+            results.append(_empty_result(record, key, RecordOutcome.INVALID_REFERENCE))
+            continue
 
         request = AsrRequest(
             request_id=key,
@@ -756,6 +912,8 @@ def run_benchmark(
             ),
         )
         started = monotonic()
+        outcome = RecordOutcome.SUCCESS
+        hypothesis = ""
         try:
             if config.backend is BenchmarkBackend.FASTER_WHISPER:
                 with _GpuMemoryTracker() as gpu_tracker:
@@ -768,38 +926,74 @@ def run_benchmark(
                     gpu_peak_method = observed_method
             else:
                 evidence = adapter.transcribe(request)
+            if config.backend is BenchmarkBackend.FASTER_WHISPER and (
+                evidence.provenance.adapter != config.backend.value
+                or evidence.provenance.model_revision != config.model_revision
+                or evidence.provenance.model_id
+                not in {config.model_id, str(config.local_model_snapshot)}
+                or runtime_device is None
+                or runtime_device() not in {"cuda", "cpu", "mps"}
+                or (config.device != "auto" and runtime_device() != config.device)
+            ):
+                results.append(
+                    _empty_result(record, key, RecordOutcome.BACKEND_PROVENANCE_MISMATCH)
+                )
+                continue
+            hypothesis = evidence.transcript
         except TimeoutError:
-            results.append(_empty_result(record, key, RecordOutcome.TIMEOUT))
-            continue
+            outcome = RecordOutcome.TIMEOUT
         except (AsrAdapterError, OSError, RuntimeError):
-            results.append(_empty_result(record, key, RecordOutcome.DECODER_FAILURE))
-            continue
+            outcome = RecordOutcome.DECODER_FAILURE
         latency_ms = (monotonic() - started) * 1000
-        normalized_reference = normalize_transcript(reference)
-        normalized_hypothesis = normalize_transcript(evidence.transcript)
+        normalized_hypothesis = normalize_transcript(hypothesis)
         normalized_words = word_error_counts(
             normalized_reference.tokens, normalized_hypothesis.tokens
         )
-        surface_words = word_error_counts(reference.split(), evidence.transcript.split())
+        surface_words = word_error_counts(reference.split(), hypothesis.split())
         characters = word_error_counts(
             tuple(normalized_reference.normalized), tuple(normalized_hypothesis.normalized)
         )
         results.append(
             RecordResult(
                 record_key=key,
-                outcome=RecordOutcome.SUCCESS,
+                outcome=outcome,
+                failure_code=outcome.value if outcome is not RecordOutcome.SUCCESS else None,
                 duration_ms=record.duration_ms,
                 latency_ms=latency_ms,
                 real_time_factor=latency_ms / record.duration_ms,
                 normalized_word_edits=PrivateEditSummary.from_counts(normalized_words),
                 surface_word_edits=PrivateEditSummary.from_counts(surface_words),
                 normalized_character_edits=PrivateEditSummary.from_counts(characters),
+                surface_character_edits=PrivateEditSummary.from_counts(
+                    word_error_counts(tuple(reference), tuple(hypothesis))
+                ),
             )
         )
 
+    issues = ()
     status = RunStatus.SMOKE if config.fixture_smoke_only else RunStatus.COMPLETE
+    if status is RunStatus.COMPLETE:
+        if not any(row.outcome is RecordOutcome.SUCCESS for row in results):
+            issues += (PreflightIssue("no_successful_decodes", "no successful model outputs"),)
+        if any(row.outcome is RecordOutcome.BACKEND_PROVENANCE_MISMATCH for row in results):
+            issues += (PreflightIssue("backend_provenance_mismatch", "backend provenance differs"),)
+        if any(
+            row.outcome
+            in {
+                RecordOutcome.AUDIO_HASH_MISMATCH,
+                RecordOutcome.MISSING_AUDIO,
+                RecordOutcome.INVALID_REFERENCE,
+                RecordOutcome.MISSING_REFERENCE,
+            }
+            for row in results
+        ):
+            issues += (
+                PreflightIssue("incomplete_scoring_cohort", "some inputs failed integrity checks"),
+            )
+        if issues:
+            status = RunStatus.BLOCKED
     return BenchmarkArtifact(
-        schema_version="1.1",
+        schema_version="1.2",
         status=status,
         run_id=config.run_id,
         config_hash=_config_hash(config),
@@ -807,6 +1001,8 @@ def run_benchmark(
         environment_lock_hash=config.environment_lock_hash,
         dataset_manifest_hash=_SHA256_PREFIX + manifest_hash,
         split_hash=_SHA256_PREFIX + manifest.split_hash(config.split),
+        split=config.split.value,
+        device=runtime_device() if runtime_device else None,
         normalization_version=NORMALIZATION_VERSION,
         backend=config.backend.value,
         backend_version=_backend_version(config.backend),
@@ -814,8 +1010,12 @@ def run_benchmark(
         model_revision=config.model_revision,
         seed=config.seed,
         hardware=hardware_snapshot(),
-        preflight_issues=(),
-        aggregate=_aggregate(results, (gpu_peak_mb, gpu_peak_method)),
+        preflight_issues=issues,
+        aggregate=(
+            None
+            if status is RunStatus.BLOCKED
+            else _aggregate(selected, results, config, (gpu_peak_mb, gpu_peak_method))
+        ),
         records=tuple(results),
     )
 
@@ -824,6 +1024,11 @@ def write_artifact(path: Path, artifact: BenchmarkArtifact) -> None:
     """Atomically write a redacted artifact."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(artifact.to_json(), encoding="utf-8", newline="\n")
-    temporary.replace(path)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(artifact.to_json().encode("utf-8"))
+            handle.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)

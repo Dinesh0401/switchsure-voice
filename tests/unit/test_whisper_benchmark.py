@@ -477,6 +477,10 @@ def test_decoder_failures_remain_explicit_outcomes(tmp_path: Path, error: Except
     else:
         expected = RecordOutcome.DECODER_FAILURE
     assert artifact.records[0].outcome is expected
+    assert artifact.aggregate is not None
+    assert artifact.aggregate.normalized_wer == 1.0
+    assert artifact.aggregate.surface_cer == 1.0
+    assert artifact.aggregate.recognition.wer_interval is None
 
 
 def test_invalid_reference_and_blocked_execution_are_retained(tmp_path: Path) -> None:
@@ -525,3 +529,110 @@ def test_cli_low_level_validation_and_snapshot_resolution(
         allow_locked_test=False,
     )
     assert config.local_model_snapshot == (tmp_path / "repo" / "artifacts" / "model").resolve()
+
+
+def test_scenario_suppression_and_speaker_cluster_intervals(tmp_path: Path) -> None:
+    manifest = _manifest("0" * 64)
+    record = manifest.records[0]
+    rows = []
+    predictions = {}
+    for index, (speaker, scenario, hypothesis) in enumerate(
+        [
+            ("s1", "Conversation", "hello"),
+            ("s1", "Conversation", "hello"),
+            ("s2", "Conversation", "wrong"),
+            ("s3", "secret-scenario", "wrong wrong wrong"),
+        ]
+    ):
+        audio = bytes([index])
+        audio_path = f"r{index}.wav"
+        reference_path = f"r{index}.txt"
+        (tmp_path / audio_path).write_bytes(audio)
+        (tmp_path / reference_path).write_text("Hello", encoding="utf-8")
+        item = replace(
+            record,
+            record_id=f"private-{index}",
+            speaker_id=speaker,
+            session_id=f"session-{speaker}",
+            audio_path=audio_path,
+            audio_sha256=hashlib.sha256(audio).hexdigest(),
+            transcript_path=reference_path,
+            metadata=(("scenario", scenario),),
+        )
+        rows.append(item)
+        predictions[item.record_id] = _evidence(hypothesis)
+    config = replace(_config(), bootstrap_resamples=100, minimum_reportable_subgroup=2)
+    manifest = replace(manifest, records=tuple(rows))
+
+    artifact = run_benchmark(manifest, config, tmp_path, FixtureAsrAdapter(predictions))
+
+    assert artifact.aggregate is not None
+    estimate = artifact.aggregate.recognition
+    assert (estimate.scored_record_count, estimate.speaker_count, estimate.reference_words) == (
+        4,
+        3,
+        4,
+    )
+    assert estimate.normalized_wer == 1.0
+    assert estimate.wer_interval is not None and estimate.cer_interval is not None
+    result = artifact.aggregate.scenario_subgroups["Conversation"]
+    assert result is not None and result.normalized_wer == pytest.approx(1 / 3)
+    assert result.wer_interval == (0.0, 1.0)
+    assert artifact.aggregate.scenario_subgroups["Read"] is None
+    assert "secret-scenario" not in artifact.to_json()
+    assert "private-0" not in artifact.to_json()
+    stricter = replace(config, minimum_reportable_subgroup=3)
+    suppressed = run_benchmark(manifest, stricter, tmp_path, FixtureAsrAdapter(predictions))
+    assert suppressed.aggregate is not None
+    assert suppressed.aggregate.scenario_subgroups["Conversation"] is None
+    assert suppressed.aggregate.recognition == estimate
+
+
+def test_cli_missing_private_manifest_replaces_stale_score_without_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, manifest = _write_cli_inputs(tmp_path)
+    manifest.unlink()
+    output = tmp_path / "output.json"
+    output.write_text('{"status":"complete"}')
+    monkeypatch.setattr(benchmark_cli, "_git_commit", lambda _root: "deadbeef")
+    result = benchmark_cli.main(
+        (
+            "--config",
+            str(config),
+            "--manifest",
+            str(manifest),
+            "--approvals",
+            str(tmp_path / "unavailable-approvals"),
+            "--data-root",
+            str(tmp_path),
+            "--output",
+            str(output),
+        )
+    )
+
+    evidence = json.loads(output.read_text(encoding="utf-8"))
+    assert result == 2 and evidence["status"] == "blocked"
+    assert evidence["dataset_manifest_hash"] is None
+    assert evidence["split"] == "validation" and evidence["device"] is None
+    assert evidence["aggregate"] is None and evidence["records"] == []
+    assert {issue["code"] for issue in evidence["preflight_issues"]} == {
+        "manifest_unavailable",
+        "approvals_unavailable",
+    }
+    assert str(tmp_path) not in output.read_text()
+
+
+def test_fake_backend_cannot_emit_complete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest = _manifest(hashlib.sha256(b"fixture").hexdigest())
+    folder = tmp_path / "validation"
+    folder.mkdir()
+    (folder / "private-audio.wav").write_bytes(b"fixture")
+    (folder / "private-reference.txt").write_text("reference")
+    monkeypatch.setattr(benchmark, "preflight", lambda *_: ())
+    config = replace(_config(backend=BenchmarkBackend.FASTER_WHISPER), device="cuda")
+    fake = FixtureAsrAdapter({"record-secret-name": _evidence("reference")})
+    assert run_benchmark(manifest, config, tmp_path, fake).status is RunStatus.BLOCKED
+    artifact = run_benchmark(manifest, config, tmp_path, fake, runtime_device=lambda: "cuda")
+    assert artifact.status is RunStatus.BLOCKED and artifact.aggregate is None
+    assert artifact.records[0].outcome is RecordOutcome.BACKEND_PROVENANCE_MISMATCH

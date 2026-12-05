@@ -12,13 +12,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from switchsure_ml.asr_adapters import FasterWhisperAdapter
+from switchsure_ml.asr_adapters import AsrAdapterError, FasterWhisperAdapter
 from switchsure_ml.dataset_manifest import DataSplit
 
 from .research_io import load_dataset_approvals, load_dataset_manifest
 from .whisper_benchmark import (
     BenchmarkBackend,
     BenchmarkConfig,
+    PreflightIssue,
+    RunStatus,
     blocked_artifact,
     preflight,
     run_benchmark,
@@ -86,6 +88,7 @@ def _build_config(
 ) -> BenchmarkConfig:
     raw = _mapping(tomllib.loads(config_path.read_text(encoding="utf-8")), "config")
     backbone = _mapping(raw.get("backbone"), "backbone")
+    reporting = _mapping(raw.get("reporting", {}), "reporting")
     repo_root = _repo_root(config_path)
     snapshot_value = backbone.get("local_snapshot_path")
     snapshot = None
@@ -113,6 +116,9 @@ def _build_config(
         multilingual=bool(backbone.get("multilingual", True)),
         allow_locked_test=allow_locked_test,
         local_model_snapshot=snapshot,
+        bootstrap_resamples=int(reporting.get("bootstrap_resamples", 10_000)),
+        confidence_level=float(reporting.get("confidence_level", 0.95)),
+        minimum_reportable_subgroup=int(reporting.get("minimum_reportable_subgroup", 20)),
     )
 
 
@@ -139,21 +145,45 @@ def main(argv: Sequence[str] | None = None) -> int:
         split=DataSplit(args.split),
         allow_locked_test=bool(args.allow_locked_test),
     )
-    manifest = load_dataset_manifest(args.manifest.resolve())
-    approvals = load_dataset_approvals(args.approvals.resolve())
+    input_issues: list[PreflightIssue] = []
+    manifest = None
+    try:
+        manifest = load_dataset_manifest(args.manifest.resolve())
+    except (OSError, ValueError, TypeError, KeyError):
+        input_issues.append(
+            PreflightIssue("manifest_unavailable", "audited manifest missing or invalid")
+        )
+    try:
+        approvals = load_dataset_approvals(args.approvals.resolve())
+    except (OSError, ValueError, TypeError, KeyError):
+        approvals = ()
+        input_issues.append(
+            PreflightIssue("approvals_unavailable", "approval registry missing or invalid")
+        )
     data_root = args.data_root.resolve()
-    issues = preflight(manifest, config, data_root, approvals)
-    if issues:
+    issues = tuple(input_issues)
+    if manifest is not None:
+        issues += preflight(manifest, config, data_root, approvals)
+    if issues or manifest is None:
         artifact = blocked_artifact(manifest, config, issues)
         write_artifact(args.output.resolve(), artifact)
         print(json.dumps({"status": "blocked", "blockers": [item.code for item in issues]}))
         return 2
 
     assert config.local_model_snapshot is not None
-    backend = importlib.import_module("faster_whisper")
+    loaded_device: str | None = None
 
     def model_factory(model_id: str, **kwargs: object) -> object:
-        return backend.WhisperModel(model_id, **kwargs)
+        nonlocal loaded_device
+        try:
+            backend = importlib.import_module("faster_whisper")
+            model = backend.WhisperModel(model_id, **kwargs)
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            raise AsrAdapterError("backend could not load the pinned model") from error
+        loaded_device = str(model.model.device)
+        if config.device != "auto" and loaded_device != config.device:
+            raise AsrAdapterError("loaded model is on an unexpected device")
+        return model
 
     adapter = FasterWhisperAdapter(
         str(config.local_model_snapshot),
@@ -162,10 +192,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         compute_type=config.compute_type,
         model_factory=model_factory,
     )
-    artifact = run_benchmark(manifest, config, data_root, adapter, approvals=approvals)
+    artifact = run_benchmark(
+        manifest,
+        config,
+        data_root,
+        adapter,
+        approvals=approvals,
+        runtime_device=lambda: loaded_device,
+    )
     write_artifact(args.output.resolve(), artifact)
     print(json.dumps({"status": artifact.status.value, "records": len(artifact.records)}))
-    return 0
+    return 2 if artifact.status is RunStatus.BLOCKED else 0
 
 
 if __name__ == "__main__":  # pragma: no cover - module execution boundary
