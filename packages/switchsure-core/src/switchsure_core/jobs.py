@@ -208,6 +208,24 @@ class PilotJobQueue[PayloadT, ResultT]:
         retention_ttl: timedelta = timedelta(minutes=15),
         max_attempts: int = 2,
     ) -> JobSnapshot:
+        return self.submit_with_factory(
+            owner_id=owner_id,
+            make_payload=lambda _job_id: payload,
+            idempotency_key=idempotency_key,
+            retention_ttl=retention_ttl,
+            max_attempts=max_attempts,
+        )
+
+    def submit_with_factory(
+        self,
+        *,
+        owner_id: str,
+        make_payload: Callable[[str], PayloadT],
+        idempotency_key: str | None = None,
+        retention_ttl: timedelta = timedelta(minutes=15),
+        max_attempts: int = 2,
+    ) -> JobSnapshot:
+        """Prepare a job-bound payload only after admission and before committing metadata."""
         owner_digest = _digest(_validated_identity("owner_id", owner_id))
         idempotency_digest = None
         if idempotency_key is not None:
@@ -240,6 +258,7 @@ class PilotJobQueue[PayloadT, ResultT]:
                     "id_factory must return an opaque job_<32 lowercase hex> identifier"
                 )
             expires_at = now + retention_ttl
+            payload = make_payload(job_id)
             try:
                 with self._connection:
                     self._connection.execute(

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from typing import Any, cast
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from switchsure_core import (
     AuthenticationError,
     AuthenticationUnavailableError,
@@ -37,6 +39,7 @@ from switchsure_core import (
     analyze_transcript,
 )
 
+from .audio_jobs import AudioJobs, register_audio_jobs
 from .job_service import EvidenceJobService
 from .schemas import (
     AnalyzeEvidenceRequest,
@@ -121,6 +124,7 @@ def create_app(
     security_settings: SecuritySettings | None = None,
     security_context: SecurityContext | None = None,
     authorization_policy: AuthorizationPolicy | None = None,
+    audio_jobs: AudioJobs | None = None,
 ) -> FastAPI:
     if security_settings is not None and security_context is not None:
         raise ValueError("provide security_settings or security_context, not both")
@@ -129,12 +133,31 @@ def create_app(
         security_settings or SecuritySettings.from_env()
     )
     policy = authorization_policy or ScopeAuthorizationPolicy()
+    gpu_origin = os.environ.get("SWITCHSURE_GPU_WORKER_URL")
+    if audio_jobs is not None or gpu_origin:
+        if context.settings.auth_mode is not AuthMode.AUTHENTICATED:
+            raise ValueError("GPU audio jobs require authenticated API mode")
+        if audio_jobs is None:
+            assert gpu_origin
+            audio_jobs = AudioJobs.from_env(gpu_origin)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if audio_jobs is not None and auto_process_jobs:
+            audio_jobs.start()
+        try:
+            yield
+        finally:
+            if audio_jobs is not None:
+                await run_in_threadpool(audio_jobs.close)
+
     app = FastAPI(
         title="SwitchSure Voice API",
         summary="Risk-aware multilingual transcript evidence API",
         version="0.1.0",
         docs_url="/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
     app.state.job_service = service
     app.state.security_context = context
@@ -231,7 +254,9 @@ def create_app(
 
     @app.get("/health/ready", response_model=HealthOut, tags=["health"])
     async def ready() -> HealthOut:
-        if not service.ready:
+        if not service.ready or (
+            audio_jobs is not None and not await run_in_threadpool(audio_jobs.ready)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={"code": "queue_unavailable", "message": "Job metadata is unavailable."},
@@ -394,6 +419,8 @@ def create_app(
             background_tasks.add_task(service.process_pending)
         return _job_status(snapshot)
 
+    if audio_jobs is not None:
+        register_audio_jobs(app, audio_jobs, authenticated_principal, authorize)
     return app
 
 
