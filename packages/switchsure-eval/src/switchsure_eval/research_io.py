@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tomllib
 from collections.abc import Mapping
+from dataclasses import fields
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -165,6 +166,25 @@ def load_dataset_approvals(path: Path) -> tuple[DatasetApproval, ...]:
     return tuple(approvals)
 
 
+def _exact_int(value: object, name: str) -> int:
+    if type(value) is not int:
+        raise ValueError(f"{name} must be an integer")
+    return value
+
+
+def _numeric(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (float, int)):
+        raise ValueError(f"{name} must be numeric")
+    return float(value)
+
+
+def _unique_observation_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("boundary observations must have unique fields")
+    return row
+
+
 def load_boundary_observations(path: Path) -> tuple[BoundaryObservation, ...]:
     """Load JSONL token evidence while rejecting transcript-like surface fields.
 
@@ -174,17 +194,16 @@ def load_boundary_observations(path: Path) -> tuple[BoundaryObservation, ...]:
     """
 
     observations: list[BoundaryObservation] = []
-    forbidden = {"text", "transcript", "reference", "hypothesis", "surface", "token"}
+    allowed = {field.name for field in fields(BoundaryObservation)}
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             raise ValueError(f"boundary observations line {line_number} cannot be blank")
-        item = _mapping(json.loads(line), f"boundary observations line {line_number}")
-        present_forbidden = sorted(forbidden & set(item))
-        if present_forbidden:
-            raise ValueError(
-                "boundary observations cannot contain surface-text fields: "
-                + ", ".join(present_forbidden)
-            )
+        item = _mapping(
+            json.loads(line, object_pairs_hook=_unique_observation_fields),
+            f"boundary observations line {line_number}",
+        )
+        if set(item) - allowed:
+            raise ValueError("boundary observations cannot contain extra or surface-text fields")
         observations.append(
             BoundaryObservation(
                 example_id=_text(item.get("example_id"), "example_id"),
@@ -192,25 +211,29 @@ def load_boundary_observations(path: Path) -> tuple[BoundaryObservation, ...]:
                 speaker_id=_text(item.get("speaker_id"), "speaker_id"),
                 session_id=_text(item.get("session_id"), "session_id"),
                 split=DataSplit(_text(item.get("split"), "split")),
-                token_index=int(item.get("token_index", -1)),
+                token_index=_exact_int(item.get("token_index"), "token_index"),
                 language=_text(item.get("language"), "language"),
                 acoustic_band=_text(item.get("acoustic_band"), "acoustic_band"),
-                token_length=int(item.get("token_length", 0)),
+                token_length=_exact_int(item.get("token_length"), "token_length"),
                 is_entity=_boolean(item.get("is_entity"), "is_entity"),
                 monolingual_control_eligible=_boolean(
                     item.get("monolingual_control_eligible"),
                     "monolingual_control_eligible",
                 ),
-                nearest_boundary_distance_tokens=int(
-                    item.get("nearest_boundary_distance_tokens", -1)
+                nearest_boundary_distance_tokens=_exact_int(
+                    item.get("nearest_boundary_distance_tokens"), "nearest_boundary_distance_tokens"
                 ),
-                decoder_error_evidence=float(item.get("decoder_error_evidence", float("nan"))),
-                lid_entropy=float(item.get("lid_entropy", float("nan"))),
-                language_transition_evidence=float(
-                    item.get("language_transition_evidence", float("nan"))
+                decoder_error_evidence=_numeric(
+                    item.get("decoder_error_evidence"), "decoder_error_evidence"
                 ),
-                timestamp_gap_ms=float(item.get("timestamp_gap_ms", float("nan"))),
-                hypothesis_disagreement=float(item.get("hypothesis_disagreement", float("nan"))),
+                lid_entropy=_numeric(item.get("lid_entropy"), "lid_entropy"),
+                language_transition_evidence=_numeric(
+                    item.get("language_transition_evidence"), "language_transition_evidence"
+                ),
+                timestamp_gap_ms=_numeric(item.get("timestamp_gap_ms"), "timestamp_gap_ms"),
+                hypothesis_disagreement=_numeric(
+                    item.get("hypothesis_disagreement"), "hypothesis_disagreement"
+                ),
                 target_is_boundary=_optional_boolean(
                     item.get("target_is_boundary"), "target_is_boundary"
                 ),
