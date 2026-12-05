@@ -1,0 +1,191 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: switchsure-api, namespace: switchsure}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: switchsure-gpu, namespace: switchsure}
+automountServiceAccountToken: false
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata: {name: api-material, namespace: switchsure}
+spec:
+  provider: gke
+  parameters:
+    secrets: |
+      - resourceName: "projects/${project}/secrets/switchsure-envelope-ring/versions/latest"
+        path: ring.json
+      - resourceName: "projects/${project}/secrets/switchsure-api-principals/versions/latest"
+        path: principals.json
+      - resourceName: "projects/${project}/secrets/switchsure-worker-server-ca/versions/latest"
+        path: peer-ca.pem
+      - resourceName: "projects/${project}/secrets/switchsure-api-client-cert/versions/latest"
+        path: identity.pem
+      - resourceName: "projects/${project}/secrets/switchsure-api-client-key/versions/latest"
+        path: identity.key
+      - resourceName: "projects/${project}/secrets/switchsure-api-backend-cert/versions/latest"
+        path: backend.pem
+      - resourceName: "projects/${project}/secrets/switchsure-api-backend-key/versions/latest"
+        path: backend.key
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata: {name: gpu-material, namespace: switchsure}
+spec:
+  provider: gke
+  parameters:
+    secrets: |
+      - resourceName: "projects/${project}/secrets/switchsure-envelope-ring/versions/latest"
+        path: ring.json
+      - resourceName: "projects/${project}/secrets/switchsure-api-client-ca/versions/latest"
+        path: peer-ca.pem
+      - resourceName: "projects/${project}/secrets/switchsure-worker-cert/versions/latest"
+        path: identity.pem
+      - resourceName: "projects/${project}/secrets/switchsure-worker-key/versions/latest"
+        path: identity.key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: switchsure-api, namespace: switchsure}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: switchsure-api}}
+  template:
+    metadata: {labels: {app: switchsure-api}}
+    spec:
+      serviceAccountName: switchsure-api
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: ${api_image}
+          command: [uvicorn, switchsure_api.main:app, --host, 0.0.0.0, --port, "8000", --workers, "1", --no-access-log, --ssl-certfile, /run/identity/backend.pem, --ssl-keyfile, /run/identity/backend.key]
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          env:
+            - {name: SWITCHSURE_AUTH_MODE, value: authenticated}
+            - {name: SWITCHSURE_API_KEYS_FILE, value: /run/identity/principals.json}
+            - {name: SWITCHSURE_JOB_DB_PATH, value: /var/lib/switchsure/jobs.sqlite3}
+            - {name: SWITCHSURE_GPU_WORKER_URL, value: "https://switchsure-gpu.switchsure.svc.cluster.local:8443"}
+            - {name: SWITCHSURE_WORKER_REPLAY_DB, value: /var/lib/switchsure/replay.sqlite3}
+            - {name: SWITCHSURE_ENVELOPE_KEYS_FILE, value: /run/identity/ring.json}
+            - {name: SWITCHSURE_WORKER_CA_FILE, value: /run/identity/peer-ca.pem}
+            - {name: SWITCHSURE_WORKER_CERT_FILE, value: /run/identity/identity.pem}
+            - {name: SWITCHSURE_WORKER_KEY_FILE, value: /run/identity/identity.key}
+          readinessProbe: {httpGet: {scheme: HTTPS, path: /health/ready, port: 8000}}
+          resources: {requests: {cpu: 250m, memory: 384Mi}, limits: {cpu: "2", memory: 1Gi}}
+          volumeMounts:
+            - {name: identity, mountPath: /run/identity, readOnly: true}
+            - {name: state, mountPath: /var/lib/switchsure}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: identity
+          csi: {driver: secrets-store-gke.csi.k8s.io, readOnly: true, volumeAttributes: {secretProviderClass: api-material}}
+        - {name: state, persistentVolumeClaim: {claimName: switchsure-api-state}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: switchsure-gpu, namespace: switchsure}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: switchsure-gpu}}
+  template:
+    metadata: {labels: {app: switchsure-gpu}}
+    spec:
+      serviceAccountName: switchsure-gpu
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: gpu-worker
+          image: ${worker_image}
+          command: [python, -m, switchsure_api.gpu_worker]
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          env:
+            - {name: SWITCHSURE_MODEL_SNAPSHOT, value: /models/large-v3-turbo}
+            - {name: SWITCHSURE_WORKER_REPLAY_DB, value: /var/lib/switchsure/replay.sqlite3}
+            - {name: SWITCHSURE_ENVELOPE_KEYS_FILE, value: /run/identity/ring.json}
+            - {name: SWITCHSURE_WORKER_CA_FILE, value: /run/identity/peer-ca.pem}
+            - {name: SWITCHSURE_WORKER_CERT_FILE, value: /run/identity/identity.pem}
+            - {name: SWITCHSURE_WORKER_KEY_FILE, value: /run/identity/identity.key}
+          readinessProbe: {tcpSocket: {port: 8443}}
+          resources: {requests: {cpu: "1", memory: 4Gi}, limits: {cpu: "4", memory: 8Gi, nvidia.com/gpu: "1"}}
+          volumeMounts:
+            - {name: identity, mountPath: /run/identity, readOnly: true}
+            - {name: model, mountPath: /models/large-v3-turbo, readOnly: true}
+            - {name: state, mountPath: /var/lib/switchsure}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: identity
+          csi: {driver: secrets-store-gke.csi.k8s.io, readOnly: true, volumeAttributes: {secretProviderClass: gpu-material}}
+        - {name: model, persistentVolumeClaim: {claimName: switchsure-model, readOnly: true}}
+        - {name: state, persistentVolumeClaim: {claimName: switchsure-gpu-state}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 128Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: switchsure-api, namespace: switchsure}
+spec:
+  type: ClusterIP
+  selector: {app: switchsure-api}
+  ports: [{name: https, port: 443, targetPort: 8000, appProtocol: HTTPS}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: switchsure-gpu, namespace: switchsure}
+spec:
+  type: ClusterIP
+  selector: {app: switchsure-gpu}
+  ports: [{name: mtls, port: 8443, targetPort: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: private-gpu, namespace: switchsure}
+spec:
+  podSelector: {matchLabels: {app: switchsure-gpu}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: switchsure-api}}}]
+      ports: [{protocol: TCP, port: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway-to-api, namespace: switchsure}
+spec:
+  podSelector: {matchLabels: {app: switchsure-api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 35.191.0.0/16}}, {ipBlock: {cidr: 130.211.0.0/22}}]
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata: {name: switchsure-api, namespace: switchsure}
+spec:
+  targetRef: {group: "", kind: Service, name: switchsure-api}
+  default:
+    config:
+      type: HTTPS
+      httpsHealthCheck: {portSpecification: USE_FIXED_PORT, port: 8000, requestPath: /health/ready}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: switchsure
+  namespace: switchsure
+  annotations: {networking.gke.io/certmap: "${certificate_map}"}
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  listeners:
+    - {name: https, hostname: "${hostname}", protocol: HTTPS, port: 443, allowedRoutes: {namespaces: {from: Same}}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: authenticated-api, namespace: switchsure}
+spec:
+  parentRefs: [{name: switchsure, sectionName: https}]
+  hostnames: ["${hostname}"]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /v1}}]
+      backendRefs: [{name: switchsure-api, port: 443}]

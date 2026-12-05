@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /build
 COPY packages/switchsure-core ./packages/switchsure-core
 COPY apps/api ./apps/api
-RUN python -m pip install --no-cache-dir ./packages/switchsure-core ./apps/api \
+RUN python -m pip install --no-cache-dir './packages/switchsure-core[crypto]' ./apps/api \
     && groupadd --gid 10001 switchsure \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin switchsure \
     && mkdir -p /var/lib/switchsure \

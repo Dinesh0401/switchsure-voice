@@ -13,6 +13,7 @@ apps/web/dist
 work
 artifacts
 data/raw
+data/processed
 .env
 deploy/secrets
 *.wav

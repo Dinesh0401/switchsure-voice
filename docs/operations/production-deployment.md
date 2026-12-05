@@ -2,7 +2,11 @@
 
 ## What is available
 
-The repository contains two hardened container topologies:
+The repository contains two local container topologies and a managed GPU deployment integration.
+The [GKE deployment](gke-managed-gpu.md) connects a Certificate Manager HTTPS Gateway, two
+workload identities, Secret Manager mounts and a private mutual-TLS CUDA worker.
+Rendering the integration supplies configuration. Live deployment evidence requires an authorized
+cluster, hostname, certificates, immutable images, model volume and successful runtime checks.
 
 - `deploy/compose.controlled-pilot.yaml` serves the browser and API on loopback using the explicit
   anonymous-pilot capability mode. It is for supervised, single-host evaluation only.
