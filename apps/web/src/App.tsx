@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { VoiceArt } from "./VoiceArt";
 import { SAMPLE_EVIDENCE } from "./lib/sample";
 import { useEvidenceJob } from "./lib/useEvidenceJob";
 import type { EntityAssessment, TranscriptAssessment, WordAssessment } from "./types";
@@ -157,17 +158,22 @@ export function App() {
             <small>Voice</small>
           </span>
         </a>
-        <span className="build-badge">Research build 0.1</span>
+        <nav aria-label="Main">
+          <a href="#how-it-works">How it works</a>
+          <a href="https://github.com/Dinesh0401/switchsure-voice">
+            GitHub <span aria-hidden="true">↗</span>
+          </a>
+        </nav>
       </header>
 
       <main id="main-content">
         <section className="hero" id="top" aria-labelledby="hero-title">
           <div className="hero-copy">
-            <p className="eyebrow">Tamil + English · risk-aware speech</p>
-            <h1 id="hero-title">Hear every switch. Protect every critical detail.</h1>
+            <p className="eyebrow">Tamil + English</p>
+            <h1 id="hero-title">Two languages. <em>One transcript.</em></h1>
             <p className="hero-lede">
-              SwitchSure turns multilingual speech into a transcript that knows when to pause and
-              ask—not one that hides uncertainty behind polished text.
+              When you switch languages, even a single digit can change the meaning.
+              SwitchSure flags details worth a second look.
             </p>
             <div className="hero-actions">
               <button
@@ -178,34 +184,16 @@ export function App() {
               >
                 {jobIsActive ? "Checking sample…" : "Check Tamil–English sample"}
               </button>
-              <a className="text-link" href="#how-it-works">
-                See what is checked <span aria-hidden="true">↓</span>
+              <a className="text-link" href={result ? "#review-title" : "#typed-fallback"}>
+                {result ? "View review" : "Type instead"} <span aria-hidden="true">↓</span>
               </a>
             </div>
             <p className="prototype-note">
-              This vertical slice reviews model evidence. Live microphone transcription connects
-              after the ASR baseline passes the evaluation gates.
+              Explore a prepared example. No microphone needed.
             </p>
           </div>
 
-          <aside className="assurance-card" aria-labelledby="assurance-title">
-            <p className="card-kicker">Safety contract</p>
-            <h2 id="assurance-title">A transcript is not a plain string.</h2>
-            <ul className="assurance-list">
-              <li>
-                <span className="assurance-number">01</span>
-                <span>Switch boundaries stay visible as evidence.</span>
-              </li>
-              <li>
-                <span className="assurance-number">02</span>
-                <span>Dosages, dates and identifiers get higher protection.</span>
-              </li>
-              <li>
-                <span className="assurance-number">03</span>
-                <span>Low evidence leads to review or repeat—not a guess.</span>
-              </li>
-            </ul>
-          </aside>
+          <VoiceArt />
         </section>
 
         <div className="live-region" aria-live="polite" aria-atomic="true">
@@ -409,31 +397,28 @@ export function App() {
         )}
 
         <section className="how-it-works" id="how-it-works" aria-labelledby="how-title">
-          <p className="eyebrow">A real-world decision pipeline</p>
-          <h2 id="how-title">Fast where it can be. Careful where it must be.</h2>
+          <p className="eyebrow">How it works</p>
+          <h2 id="how-title">What gets flagged?</h2>
           <div className="method-grid">
             <article>
-              <span>01</span>
-              <h3>Listen & align</h3>
-              <p>Keep word timing, language evidence and alternative candidates together.</p>
+              <h3>Language switches</h3>
+              <p>Check where the speaker moves between Tamil and English in the sample.</p>
             </article>
             <article>
-              <span>02</span>
-              <h3>Measure risk</h3>
-              <p>Combine recognition, switch-boundary, acoustic and entity evidence.</p>
+              <h3>Uncertain words</h3>
+              <p>See which words may have been misheard and read them in context.</p>
             </article>
             <article>
-              <span>03</span>
-              <h3>Act selectively</h3>
-              <p>Accept safe spans, review critical ambiguity and defer when evidence is low.</p>
+              <h3>Critical details</h3>
+              <p>Check the highlighted dosage, correct it if needed, and confirm your choice.</p>
             </article>
           </div>
         </section>
       </main>
 
       <footer className="site-footer">
-        <p>SwitchSure Voice · Built for multilingual accessibility research.</p>
-        <p>No raw audio persistence by default.</p>
+        <p>SwitchSure Voice · Accessibility research</p>
+        <a href="#top">Back to top ↑</a>
       </footer>
     </div>
   );
