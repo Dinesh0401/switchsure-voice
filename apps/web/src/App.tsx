@@ -71,8 +71,8 @@ function actionCopy(result: TranscriptAssessment): { eyebrow: string; heading: s
   };
 }
 
-export function App() {
-  const reviewJob = useEvidenceJob(SAMPLE_EVIDENCE);
+export function App({ preparedSample }: { preparedSample?: TranscriptAssessment } = {}) {
+  const reviewJob = useEvidenceJob(SAMPLE_EVIDENCE, preparedSample);
   const result = reviewJob.result;
   const [entityDrafts, setEntityDrafts] = useState<Record<number, string>>({});
   const [confirmedEntities, setConfirmedEntities] = useState<Set<number>>(new Set());
@@ -91,6 +91,7 @@ export function App() {
     setConfirmedEntities(new Set());
     setFinalized(false);
     setTypedReady(false);
+    document.getElementById("review-title")?.focus();
   }, [result]);
 
   async function runReview() {
@@ -293,7 +294,7 @@ export function App() {
               </div>
               <div>
                 <p className="card-kicker">{action.eyebrow}</p>
-                <h2 id="review-title">{action.heading}</h2>
+                <h2 id="review-title" tabIndex={-1}>{action.heading}</h2>
                 <p>{action.body}</p>
               </div>
             </div>

@@ -51,7 +51,10 @@ function errorDetails(cause: unknown): { message: string; retryable: boolean } {
   return { message: "The speech check could not be completed safely.", retryable: true };
 }
 
-export function useEvidenceJob(evidence: EvidenceRequest): AsyncReview {
+export function useEvidenceJob(
+  evidence: EvidenceRequest,
+  preparedSample?: TranscriptAssessment,
+): AsyncReview {
   const [state, setState] = useState<AsyncReviewState>("idle");
   const [result, setResult] = useState<TranscriptAssessment | null>(null);
   const [error, setError] = useState("");
@@ -98,6 +101,11 @@ export function useEvidenceJob(evidence: EvidenceRequest): AsyncReview {
   }, []);
 
   const submit = useCallback(async () => {
+    if (preparedSample) {
+      setResult({ ...preparedSample });
+      setState("succeeded");
+      return;
+    }
     const capability = createEphemeralJobCapability();
     capabilityRef.current = capability;
     jobRef.current = null;
@@ -111,7 +119,7 @@ export function useEvidenceJob(evidence: EvidenceRequest): AsyncReview {
     } catch (cause) {
       failRequest(cause);
     }
-  }, [applyStatus, evidence, failRequest]);
+  }, [applyStatus, evidence, failRequest, preparedSample]);
 
   useEffect(() => {
     if (state !== "queued" && state !== "running") return;
