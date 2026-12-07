@@ -12,6 +12,7 @@ it("reviews the bundled example without a server and resets on a second run", as
   expect(preparedSample.text).toBe(SAMPLE_EVIDENCE.words.map(word => word.surface).join(" "));
   render(<App preparedSample={preparedSample} />);
   const sample = screen.getByRole("button", { name: /check tamil/i });
+  expect(screen.getByRole("heading", { name: "One digit can change the meaning." })).toBeVisible();
   await user.click(sample);
   expect(screen.getByRole("heading", { name: /please repeat/i })).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "Confirm dosage" }));

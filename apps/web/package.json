@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:standalone": "tsc -b && vite build --mode standalone --base ./ && node scripts/check-standalone.mjs",
     "test": "vitest run && node --test scripts/accessibility-evidence.test.mjs",
     "accessibility:evidence": "node scripts/accessibility-evidence.mjs",
     "accessibility:gate": "node scripts/accessibility-evidence.mjs verify --file ../../docs/product/accessibility-evidence.json",

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { preparedSample } from "./lib/preparedSample";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -12,6 +13,6 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <App preparedSample={import.meta.env.MODE === "standalone" ? preparedSample : undefined} />
   </StrictMode>,
 );

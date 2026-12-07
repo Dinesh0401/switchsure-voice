@@ -6,6 +6,19 @@ const amplitudes = [
   15, 8, 3, 7, 13, 29, 25, 40, 57, 46, 68, 33, 49, 32, 23, 15, 9, 12, 4, 7, 3,
 ];
 
+export function Signal() {
+  return (
+    <div className="signal" aria-hidden="true">
+      <div className="signal-bars">
+        {amplitudes.map((height, index) => (
+          <i key={index} style={{ height: height + "%" }} />
+        ))}
+      </div>
+      <div className="signal-selection" />
+    </div>
+  );
+}
+
 export function VoiceArt() {
   return (
     <figure className="voice-art">
@@ -13,14 +26,7 @@ export function VoiceArt() {
         <span>Sample transcript</span>
         <span>1.62 s</span>
       </figcaption>
-      <div className="signal" aria-hidden="true">
-        <div className="signal-bars">
-          {amplitudes.map((height, index) => (
-            <i key={index} style={{ height: height + "%" }} />
-          ))}
-        </div>
-        <div className="signal-selection" />
-      </div>
+      <Signal />
       <p>
         <span lang="ta">எனக்கு</span> Metformin <mark>500 mg</mark> <span lang="ta">வேணும்</span>
       </p>

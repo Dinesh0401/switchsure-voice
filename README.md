@@ -131,3 +131,14 @@ npm run build
 ```
 
 GitHub Actions runs the same Python and web quality gates for every pull request and push to `main`.
+
+### Standalone transcript review
+
+From `apps/web`, run `npm ci` and `npm run build:standalone`. Serve the
+contents of `dist/` with any HTTPS static host. The sample assessment is
+bundled and typed edits stay in the browser. This build has no live ASR service.
+
+For GitHub Pages, publish the contents of that build at the root of the
+`gh-pages` branch, including an empty `.nojekyll` file. Select that branch
+and `/ (root)` in the repository's Pages settings. Rebuild and publish again
+when the source changes.

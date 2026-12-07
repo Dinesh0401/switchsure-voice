@@ -972,3 +972,30 @@ textarea {
     border: 2px solid CanvasText;
   }
 }
+
+.signal-chapter {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  align-items: center;
+  gap: clamp(2rem, 6vw, 7rem);
+  min-height: 65vh;
+  padding: clamp(1.5rem, 5vw, 5rem);
+  color: white;
+  background: var(--blue);
+  isolation: isolate;
+}
+.signal-chapter h2 { max-width: 12ch; font-size: clamp(2rem, 5vw, 4.5rem); line-height: 1; }
+.signal-chapter p { max-width: 38ch; line-height: 1.6; }
+@media (max-width: 700px) {
+  .signal-chapter { grid-template-columns: 1fr; gap: 1rem; min-height: auto; }
+}
+@keyframes select-detail { from { transform: translateX(-130%); } to { transform: translateX(0); } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .signal-chapter .signal-selection {
+      animation: select-detail linear both;
+      animation-timeline: view(block);
+      animation-range: entry 0% cover 65%;
+    }
+  }
+}

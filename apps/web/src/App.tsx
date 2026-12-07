@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { VoiceArt } from "./VoiceArt";
+import { Signal, VoiceArt } from "./VoiceArt";
 import { SAMPLE_EVIDENCE } from "./lib/sample";
 import { useEvidenceJob } from "./lib/useEvidenceJob";
 import type { EntityAssessment, TranscriptAssessment, WordAssessment } from "./types";
@@ -415,6 +415,16 @@ export function App({ preparedSample }: { preparedSample?: TranscriptAssessment 
             </article>
           </div>
         </section>
+        {preparedSample && (
+          <section className="signal-chapter" aria-labelledby="signal-chapter-heading">
+            <div>
+              <h2 id="signal-chapter-heading">One digit can change the meaning.</h2>
+              <p>In this example the speaker switches from Tamil to English. Check the number
+                and its unit together before you confirm the transcript.</p>
+            </div>
+            <Signal />
+          </section>
+        )}
       </main>
 
       <footer className="site-footer">
